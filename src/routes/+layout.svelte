@@ -1,11 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Router } from "@roxi/routify";
-  import { routes } from "../.routify/routes.default";
   import { logger } from "$lib/utils/logger";
   import { errorBoundary } from "$lib/utils/error-boundary";
   import DevTools from "$lib/components/DevTools.svelte";
-  import "./App.css";
+  import "../App.css";
 
   onMount(() => {
     // Initialize logger
@@ -21,9 +19,12 @@
       logger.info("Application unmounted");
     };
   });
+
+  // SvelteKit children prop
+  let { children } = $props();
 </script>
 
-<Router {routes} />
+{@render children?.()}
 
 <!-- Development tools (only in dev mode) -->
 <DevTools />

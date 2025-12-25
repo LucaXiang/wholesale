@@ -4,30 +4,14 @@
   import * as Sidebar from "$lib/components/ui/sidebar";
   import { appNavItems, defaultAppHref } from "$lib/navigation/app-nav";
   
-  import { goto, activeRoute } from "@roxi/routify";
+  import { page } from "$app/stores";
 
   function getRouteTitle(url: string) {
     const item = appNavItems.find((i) => url === i.href || url.startsWith(`${i.href}/`));
     return item?.title;
   }
 
-  let currentTitle = $state("工作台");
-  let navigate = $state((_path: string) => {});
-
-  $effect(() => {
-      const unsub = activeRoute.subscribe(route => {
-          if (route) {
-              currentTitle = getRouteTitle(route.url) || "工作台";
-          }
-      });
-      const unsubGoto = goto.subscribe(fn => {
-         if(fn) navigate = fn;
-      });
-      return () => {
-         unsub();
-         unsubGoto();
-      };
-  });
+  const currentTitle = $derived(getRouteTitle($page.url.pathname) || "工作台");
 </script>
 
 <header
@@ -40,11 +24,7 @@
       <Breadcrumb.List>
         <Breadcrumb.Item class="hidden md:block">
           <Breadcrumb.Link
-            href="#"
-            onclick={(e) => {
-              e.preventDefault();
-              navigate(defaultAppHref);
-            }}
+            href={defaultAppHref}
           >
             螃蟹批发系统
           </Breadcrumb.Link>

@@ -1,0 +1,64 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCustomerRequest {
+    pub name: String,
+    pub contact_person: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub address: Option<String>,
+    pub nif: Option<String>,
+    pub postal_code: Option<String>,
+    pub city: Option<String>,
+    pub province: Option<String>,
+    pub country: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateCustomerRequest {
+    pub name: Option<String>,
+    pub contact_person: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub address: Option<String>,
+    pub nif: Option<String>,
+    pub postal_code: Option<String>,
+    pub city: Option<String>,
+    pub province: Option<String>,
+    pub country: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CustomerResponse {
+    pub id: i64,
+    pub name: String,
+    pub contact_person: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub address: Option<String>,
+    pub nif: Option<String>,
+    pub postal_code: Option<String>,
+    pub city: Option<String>,
+    pub province: Option<String>,
+    pub country: Option<String>,
+    pub is_active: bool,
+}
+
+impl From<crate::db::models::Customer> for CustomerResponse {
+    fn from(customer: crate::db::models::Customer) -> Self {
+        Self {
+            id: customer.id,
+            name: customer.name,
+            contact_person: customer.contact_person,
+            phone: customer.phone,
+            email: customer.email,
+            address: customer.address,
+            nif: customer.nif,
+            postal_code: customer.postal_code,
+            city: customer.city,
+            province: customer.province,
+            country: customer.country,
+            is_active: customer.is_active,
+        }
+    }
+}

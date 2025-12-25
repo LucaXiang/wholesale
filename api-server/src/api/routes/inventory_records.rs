@@ -1,0 +1,193 @@
+use crate::api::error::ApiError;
+use crate::db::repositories::inventory_records::{
+    InventoryRecordCreateArgs, InventoryRecordUpdateArgs,
+};
+use crate::db::repositories::{InventoryRecordRepository, ProductRepository};
+use crate::dto::{
+    CreateInventoryRecordRequest, InventoryRecordResponse, UpdateInventoryRecordRequest,
+};
+use axum::{
+    extract::{Path, State},
+    Json,
+};
+use sqlx::PgPool;
+
+/// GET /api/inventory-records - Get all inventory records
+pub async fn list_inventory_records(
+    State(pool): State<PgPool>,
+) -> Result<Json<Vec<InventoryRecordResponse>>, ApiError> {
+    let records = InventoryRecordRepository::find_all(&pool).await?;
+    let responses: Vec<InventoryRecordResponse> = records.into_iter().map(Into::into).collect();
+    Ok(Json(responses))
+}
+
+/// GET /api/inventory-records/:id - Get inventory record by ID
+pub async fn get_inventory_record(
+    State(pool): State<PgPool>,
+    Path(id): Path<i64>,
+) -> Result<Json<InventoryRecordResponse>, ApiError> {
+    let record = InventoryRecordRepository::find_by_id(&pool, id)
+        .await?
+        .ok_or(ApiError::NotFound(format!(
+            "Inventory record {} not found",
+            id
+        )))?;
+    Ok(Json(record.into()))
+}
+
+/// GET /api/inventory-records/product/:product_id - Get inventory records by product ID
+pub async fn get_inventory_records_by_product(
+    State(pool): State<PgPool>,
+    Path(product_id): Path<i64>,
+) -> Result<Json<Vec<InventoryRecordResponse>>, ApiError> {
+    let records = InventoryRecordRepository::find_by_product_id(&pool, product_id).await?;
+    let responses: Vec<InventoryRecordResponse> = records.into_iter().map(Into::into).collect();
+    Ok(Json(responses))
+}
+
+/// POST /api/inventory-records - Create new inventory record
+pub async fn create_inventory_record(
+    State(pool): State<PgPool>,
+    Json(payload): Json<CreateInventoryRecordRequest>,
+) -> Result<Json<InventoryRecordResponse>, ApiError> {
+    // Validate record type
+    if payload.record_type != "IN" && payload.record_type != "OUT" {
+        return Err(ApiError::BadRequest(
+            "Record type must be IN or OUT".to_string(),
+        ));
+    }
+
+    // Validate quantity
+    if payload.quantity <= 0 {
+        return Err(ApiError::BadRequest(
+            "Quantity must be positive".to_string(),
+        ));
+    }
+
+    // Check if product exists
+    let _product = ProductRepository::find_by_id(&pool, payload.product_id)
+        .await?
+        .ok_or(ApiError::NotFound(format!(
+            "Product {} not found",
+            payload.product_id
+        )))?;
+
+    // Create the record
+    let args = InventoryRecordCreateArgs {
+        product_id: payload.product_id,
+        record_type: &payload.record_type,
+        quantity: payload.quantity,
+        unit_price: payload.unit_price,
+        total_price: payload.total_price,
+        note: payload.note.as_deref(),
+    };
+
+    let record = InventoryRecordRepository::create(&pool, args).await?;
+
+    // Update product stock
+    let quantity_delta = if payload.record_type == "IN" {
+        payload.quantity
+    } else {
+        -payload.quantity
+    };
+
+    ProductRepository::update_stock(&pool, payload.product_id, quantity_delta).await?;
+
+    Ok(Json(record.into()))
+}
+
+/// PUT /api/inventory-records/:id - Update inventory record (partial update)
+pub async fn update_inventory_record(
+    State(pool): State<PgPool>,
+    Path(id): Path<i64>,
+    Json(payload): Json<UpdateInventoryRecordRequest>,
+) -> Result<Json<InventoryRecordResponse>, ApiError> {
+    // Get the existing record (needed for stock calculation)
+    let existing = InventoryRecordRepository::find_by_id(&pool, id)
+        .await?
+        .ok_or(ApiError::NotFound(format!(
+            "Inventory record {} not found",
+            id
+        )))?;
+
+    // Validate record type if provided
+    if let Some(ref record_type) = payload.record_type {
+        if record_type != "IN" && record_type != "OUT" {
+            return Err(ApiError::BadRequest(
+                "Record type must be IN or OUT".to_string(),
+            ));
+        }
+    }
+
+    // Validate quantity if provided
+    if let Some(quantity) = payload.quantity {
+        if quantity <= 0 {
+            return Err(ApiError::BadRequest(
+                "Quantity must be positive".to_string(),
+            ));
+        }
+    }
+
+    // Calculate stock delta
+    let old_delta = if existing.record_type == "IN" {
+        existing.quantity
+    } else {
+        -existing.quantity
+    };
+
+    // Update the record
+    let args = InventoryRecordUpdateArgs {
+        record_type: payload.record_type.as_deref(),
+        quantity: payload.quantity,
+        unit_price: payload.unit_price,
+        total_price: payload.total_price,
+        note: payload.note.as_deref(),
+    };
+
+    let record = InventoryRecordRepository::update(&pool, id, args).await?;
+
+    // Calculate new delta using updated record
+    let new_delta = if record.record_type == "IN" {
+        record.quantity
+    } else {
+        -record.quantity
+    };
+
+    let stock_adjustment = new_delta - old_delta;
+
+    // Adjust product stock if changed
+    if stock_adjustment != 0 {
+        ProductRepository::update_stock(&pool, record.product_id, stock_adjustment).await?;
+    }
+
+    Ok(Json(record.into()))
+}
+
+/// DELETE /api/inventory-records/:id - Delete inventory record
+pub async fn delete_inventory_record(
+    State(pool): State<PgPool>,
+    Path(id): Path<i64>,
+) -> Result<Json<()>, ApiError> {
+    // Get the record to reverse stock changes
+    let record = InventoryRecordRepository::find_by_id(&pool, id)
+        .await?
+        .ok_or(ApiError::NotFound(format!(
+            "Inventory record {} not found",
+            id
+        )))?;
+
+    // Calculate reverse stock delta
+    let stock_reversal = if record.record_type == "IN" {
+        -record.quantity
+    } else {
+        record.quantity
+    };
+
+    // Delete the record
+    InventoryRecordRepository::delete(&pool, id).await?;
+
+    // Reverse stock changes
+    ProductRepository::update_stock(&pool, record.product_id, stock_reversal).await?;
+
+    Ok(Json(()))
+}

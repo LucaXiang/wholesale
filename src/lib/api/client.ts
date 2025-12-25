@@ -76,6 +76,12 @@ export async function apiRequest<T>(
 		} catch {
 			throw new ApiError('Request failed', 'UNKNOWN_ERROR');
 		}
+		
+		// Handle nested error object from backend ({ error: { message: "...", ... } })
+		if (error.error && error.error.message) {
+			throw new ApiError(error.error.message, error.error.code);
+		}
+		
 		throw new ApiError(error.message || 'Request failed', error.code);
 	}
 
@@ -111,9 +117,309 @@ export async function loginApi(username: string, password: string): Promise<Logi
 export async function logoutApi(): Promise<void> {
 	return apiRequest<void>('/auth/logout', {
 		method: 'POST',
+		body: JSON.stringify({}),
 	});
 }
 
 export async function getMeApi(): Promise<UserInfo> {
 	return apiRequest<UserInfo>('/auth/me');
+}
+
+// ===== Suppliers API =====
+
+export interface Supplier {
+	id: number;
+	name: string;
+	contact_person?: string;
+	phone?: string;
+	email?: string;
+	address?: string;
+	nif?: string;
+	postal_code?: string;
+	city?: string;
+	province?: string;
+	country?: string;
+	is_active: boolean;
+}
+
+export interface CreateSupplierRequest {
+	name: string;
+	contact_person?: string;
+	phone?: string;
+	email?: string;
+	address?: string;
+	nif?: string;
+	postal_code?: string;
+	city?: string;
+	province?: string;
+	country?: string;
+}
+
+export interface UpdateSupplierRequest {
+	name?: string;
+	contact_person?: string;
+	phone?: string;
+	email?: string;
+	address?: string;
+	nif?: string;
+	postal_code?: string;
+	city?: string;
+	province?: string;
+	country?: string;
+}
+
+export interface PaginatedResponse<T> {
+    items: T[];
+    total: number;
+    page: number;
+    page_size: number;
+    total_pages: number;
+}
+
+export async function getSuppliersApi(params?: { 
+    page?: number; 
+    pageSize?: number; 
+    search?: string; 
+    searchKey?: string 
+}): Promise<PaginatedResponse<Supplier>> {
+    const query = new URLSearchParams();
+    if (params?.page) query.append('page', params.page.toString());
+    if (params?.pageSize) query.append('page_size', params.pageSize.toString());
+    if (params?.search) query.append('search', params.search);
+    if (params?.searchKey) query.append('search_key', params.searchKey);
+
+	return apiRequest<PaginatedResponse<Supplier>>(`/suppliers?${query.toString()}`);
+}
+
+export async function getSupplierApi(id: number): Promise<Supplier> {
+	return apiRequest<Supplier>(`/suppliers/${id}`);
+}
+
+export async function createSupplierApi(data: CreateSupplierRequest): Promise<Supplier> {
+	return apiRequest<Supplier>('/suppliers', {
+		method: 'POST',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function updateSupplierApi(id: number, data: UpdateSupplierRequest): Promise<Supplier> {
+	return apiRequest<Supplier>(`/suppliers/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function deleteSupplierApi(id: number): Promise<void> {
+	return apiRequest<void>(`/suppliers/${id}`, {
+		method: 'DELETE',
+	});
+}
+
+export async function deleteSuppliersBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/suppliers', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+
+export async function createSuppliersBulkApi(items: CreateSupplierRequest[]): Promise<Supplier[]> {
+	return apiRequest<Supplier[]>('/suppliers/bulk', {
+		method: 'POST',
+		body: JSON.stringify({ items }),
+	});
+}
+
+// ===== Customers API =====
+
+export interface Customer {
+	id: number;
+	name: string;
+	contact_person?: string;
+	phone?: string;
+	email?: string;
+	address?: string;
+	nif?: string;
+	postal_code?: string;
+	city?: string;
+	province?: string;
+	country?: string;
+	is_active: boolean;
+}
+
+export interface CreateCustomerRequest {
+	name: string;
+	contact_person?: string;
+	phone?: string;
+	email?: string;
+	address?: string;
+	nif?: string;
+	postal_code?: string;
+	city?: string;
+	province?: string;
+	country?: string;
+}
+
+export interface UpdateCustomerRequest {
+	name?: string;
+	contact_person?: string;
+	phone?: string;
+	email?: string;
+	address?: string;
+	nif?: string;
+	postal_code?: string;
+	city?: string;
+	province?: string;
+	country?: string;
+}
+
+export async function getCustomersApi(): Promise<Customer[]> {
+	return apiRequest<Customer[]>('/customers');
+}
+
+export async function getCustomerApi(id: number): Promise<Customer> {
+	return apiRequest<Customer>(`/customers/${id}`);
+}
+
+export async function createCustomerApi(data: CreateCustomerRequest): Promise<Customer> {
+	return apiRequest<Customer>('/customers', {
+		method: 'POST',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function updateCustomerApi(id: number, data: UpdateCustomerRequest): Promise<Customer> {
+	return apiRequest<Customer>(`/customers/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function deleteCustomerApi(id: number): Promise<void> {
+	return apiRequest<void>(`/customers/${id}`, {
+		method: 'DELETE',
+	});
+}
+
+// ===== Products API =====
+
+export interface Product {
+	id: number;
+	supplier_id: number;
+	name: string;
+	sku: string;
+	description?: string;
+	tax_rate: number;
+	price: number;
+	stock_quantity: number;
+	category?: string;
+	is_active: boolean;
+}
+
+export interface CreateProductRequest {
+	supplier_id: number;
+	name: string;
+	sku: string;
+	description?: string;
+	tax_rate: number;
+	price: number;
+	stock_quantity: number;
+	category?: string;
+}
+
+export interface UpdateProductRequest {
+	supplier_id?: number;
+	name?: string;
+	description?: string;
+	tax_rate?: number;
+	price?: number;
+	category?: string;
+}
+
+export async function getProductsApi(): Promise<Product[]> {
+	return apiRequest<Product[]>('/products');
+}
+
+export async function getProductApi(id: number): Promise<Product> {
+	return apiRequest<Product>(`/products/${id}`);
+}
+
+export async function createProductApi(data: CreateProductRequest): Promise<Product> {
+	return apiRequest<Product>('/products', {
+		method: 'POST',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function updateProductApi(id: number, data: UpdateProductRequest): Promise<Product> {
+	return apiRequest<Product>(`/products/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function deleteProductApi(id: number): Promise<void> {
+	return apiRequest<void>(`/products/${id}`, {
+		method: 'DELETE',
+	});
+}
+
+// ===== Inventory Records API =====
+
+export interface InventoryRecord {
+	id: number;
+	product_id: number;
+	record_type: 'IN' | 'OUT';
+	quantity: number;
+	unit_price: number;
+	total_price: number;
+	note?: string;
+}
+
+export interface CreateInventoryRecordRequest {
+	product_id: number;
+	record_type: 'IN' | 'OUT';
+	quantity: number;
+	unit_price: number;
+	total_price: number;
+	note?: string;
+}
+
+export interface UpdateInventoryRecordRequest {
+	record_type?: 'IN' | 'OUT';
+	quantity?: number;
+	unit_price?: number;
+	total_price?: number;
+	note?: string;
+}
+
+export async function getInventoryRecordsApi(): Promise<InventoryRecord[]> {
+	return apiRequest<InventoryRecord[]>('/inventory-records');
+}
+
+export async function getInventoryRecordApi(id: number): Promise<InventoryRecord> {
+	return apiRequest<InventoryRecord>(`/inventory-records/${id}`);
+}
+
+export async function getInventoryRecordsByProductApi(productId: number): Promise<InventoryRecord[]> {
+	return apiRequest<InventoryRecord[]>(`/inventory-records/product/${productId}`);
+}
+
+export async function createInventoryRecordApi(data: CreateInventoryRecordRequest): Promise<InventoryRecord> {
+	return apiRequest<InventoryRecord>('/inventory-records', {
+		method: 'POST',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function updateInventoryRecordApi(id: number, data: UpdateInventoryRecordRequest): Promise<InventoryRecord> {
+	return apiRequest<InventoryRecord>(`/inventory-records/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function deleteInventoryRecordApi(id: number): Promise<void> {
+	return apiRequest<void>(`/inventory-records/${id}`, {
+		method: 'DELETE',
+	});
 }

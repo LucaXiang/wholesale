@@ -1,12 +1,12 @@
 <script lang="ts">
   import * as Sidebar from "$lib/components/ui/sidebar";
   import { Box } from "@lucide/svelte";
-  import { goto } from "@roxi/routify";
+  import { goto } from "$app/navigation";
 </script>
 
 <Sidebar.SidebarMenu>
   <Sidebar.SidebarMenuItem>
-    <Sidebar.SidebarMenuButton size="lg" onclick={() => $goto('/app/dashboard')}>
+    <Sidebar.SidebarMenuButton size="lg" onclick={() => goto('/app/dashboard')}>
       <div class="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
         <Box class="size-4" />
       </div>

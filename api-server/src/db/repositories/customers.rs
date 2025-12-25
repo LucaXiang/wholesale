@@ -1,0 +1,123 @@
+use crate::db::models::Customer;
+use sqlx::PgPool;
+
+pub struct CustomerCreateArgs<'a> {
+    pub name: &'a str,
+    pub contact_person: Option<&'a str>,
+    pub phone: Option<&'a str>,
+    pub email: Option<&'a str>,
+    pub address: Option<&'a str>,
+    pub nif: Option<&'a str>,
+    pub postal_code: Option<&'a str>,
+    pub city: Option<&'a str>,
+    pub province: Option<&'a str>,
+    pub country: Option<&'a str>,
+}
+
+pub struct CustomerUpdateArgs<'a> {
+    pub name: Option<&'a str>,
+    pub contact_person: Option<&'a str>,
+    pub phone: Option<&'a str>,
+    pub email: Option<&'a str>,
+    pub address: Option<&'a str>,
+    pub nif: Option<&'a str>,
+    pub postal_code: Option<&'a str>,
+    pub city: Option<&'a str>,
+    pub province: Option<&'a str>,
+    pub country: Option<&'a str>,
+}
+
+pub struct CustomerRepository;
+
+impl CustomerRepository {
+    /// Get all active customers
+    pub async fn find_all(pool: &PgPool) -> Result<Vec<Customer>, sqlx::Error> {
+        sqlx::query_as!(
+            Customer,
+            "SELECT * FROM customers WHERE is_active = true ORDER BY created_at DESC"
+        )
+        .fetch_all(pool)
+        .await
+    }
+
+    /// Get customer by ID
+    pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<Customer>, sqlx::Error> {
+        sqlx::query_as!(Customer, "SELECT * FROM customers WHERE id = $1", id)
+            .fetch_optional(pool)
+            .await
+    }
+
+    /// Create new customer
+    pub async fn create(
+        pool: &PgPool,
+        args: CustomerCreateArgs<'_>,
+    ) -> Result<Customer, sqlx::Error> {
+        sqlx::query_as!(
+            Customer,
+            r#"
+            INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            RETURNING *
+            "#,
+            args.name,
+            args.contact_person,
+            args.phone,
+            args.email,
+            args.address,
+            args.nif,
+            args.postal_code,
+            args.city,
+            args.province,
+            args.country
+        )
+        .fetch_one(pool)
+        .await
+    }
+
+    /// Update customer
+    pub async fn update(
+        pool: &PgPool,
+        id: i64,
+        args: CustomerUpdateArgs<'_>,
+    ) -> Result<Customer, sqlx::Error> {
+        sqlx::query_as!(
+            Customer,
+            r#"
+            UPDATE customers
+            SET name = COALESCE($2, name),
+                contact_person = COALESCE($3, contact_person),
+                phone = COALESCE($4, phone),
+                email = COALESCE($5, email),
+                address = COALESCE($6, address),
+                nif = COALESCE($7, nif),
+                postal_code = COALESCE($8, postal_code),
+                city = COALESCE($9, city),
+                province = COALESCE($10, province),
+                country = COALESCE($11, country)
+            WHERE id = $1
+            RETURNING *
+            "#,
+            id,
+            args.name,
+            args.contact_person,
+            args.phone,
+            args.email,
+            args.address,
+            args.nif,
+            args.postal_code,
+            args.city,
+            args.province,
+            args.country
+        )
+        .fetch_one(pool)
+        .await
+    }
+
+    /// Delete customer (soft delete)
+    pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
+        sqlx::query!("UPDATE customers SET is_active = false WHERE id = $1", id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+}

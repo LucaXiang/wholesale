@@ -92,7 +92,7 @@ async function checkApiHealth() {
   }
 }
 
-function spawnProcess(command, args, options, prefix, color) {
+function spawnProcess(command, args, options, prefix, color, onError) {
   const proc = spawn(command, args, {
     ...options,
     stdio: 'pipe',
@@ -112,13 +112,16 @@ function spawnProcess(command, args, options, prefix, color) {
   proc.on('close', (code) => {
     if (code !== 0 && code !== null) {
       log(colors.red, prefix, `Process exited with code ${code}`);
+      if (onError) {
+        onError(code);
+      }
     }
   });
 
   return proc;
 }
 
-async function startApi() {
+async function startApi(onError) {
   log(colors.cyan, 'API', '🚀 Starting API server...');
 
   // Load .env file from api-server directory
@@ -151,7 +154,7 @@ async function startApi() {
   log(colors.cyan, 'API', `🔧 SERVER_PORT: ${env.SERVER_PORT || '3000'}`);
 
   // Start API server
-  const proc = spawnProcess('cargo', ['run'], { cwd: API_DIR, env }, 'API', colors.cyan);
+  const proc = spawnProcess('cargo', ['run'], { cwd: API_DIR, env }, 'API', colors.cyan, onError);
 
   // Wait for API to be ready
   log(colors.cyan, 'API', '⏳ Waiting for API server to be ready...');
@@ -221,8 +224,22 @@ async function main() {
 
   const processes = [];
 
+  // Error handler to kill all processes on failure
+  const handleProcessError = (prefix, code) => {
+    console.log('');
+    log(colors.red, 'ERROR', `${prefix} failed with code ${code}, shutting down all processes...`);
+    processes.forEach((proc) => {
+      try {
+        proc.kill();
+      } catch (err) {
+        // Ignore errors when killing processes
+      }
+    });
+    process.exit(code);
+  };
+
   if (mode === 'api' || mode === 'full') {
-    const apiProcess = await startApi();
+    const apiProcess = await startApi((code) => handleProcessError('API', code));
     processes.push(apiProcess);
   }
 

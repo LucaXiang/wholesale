@@ -1,13 +1,16 @@
 <script lang="ts">
 	import * as Sidebar from "$lib/components/ui/sidebar";
 	import { auth } from "$lib/auth/auth";
-	import { goto, activeRoute } from "@roxi/routify";
+	import { goto } from "$app/navigation";
+	import { page } from "$app/stores";
 	import { appNavItems, type AppNavKey, type Permission } from "$lib/navigation/app-nav";
-	import { LayoutDashboard, Package, ShoppingCart, Users, Settings } from "@lucide/svelte";
+	import { LayoutDashboard, Package, ShoppingCart, Users, Settings, Tag, Truck } from "@lucide/svelte";
 
 	const iconByKey = {
 		dashboard: LayoutDashboard,
 		inventory: Package,
+		products: Tag,
+		suppliers: Truck,
 		orders: ShoppingCart,
 		customers: Users,
 		settings: Settings,
@@ -23,21 +26,7 @@
 
 	const items = $derived(allItems.filter((item) => permissions.includes("*") || permissions.includes(item.key)));
 
-	let currentUrl = $state("");
-	let navigate = $state((_path: string) => {});
-
-	$effect(() => {
-		const unsub = activeRoute.subscribe((route) => {
-			currentUrl = route?.url || "";
-		});
-		const unsubGoto = goto.subscribe((fn) => {
-			if (fn) navigate = fn;
-		});
-		return () => {
-			unsub();
-			unsubGoto();
-		};
-	});
+	const currentUrl = $derived($page.url.pathname);
 </script>
 
 <Sidebar.SidebarGroup>
@@ -48,7 +37,7 @@
 				<Sidebar.SidebarMenuButton
 					isActive={currentUrl === item.href || currentUrl.startsWith(`${item.href}/`)}
 					tooltipContent={item.title}
-					onclick={() => navigate(item.href)}
+					onclick={() => goto(item.href)}
 				>
 					{@const Icon = item.icon}
 					<Icon />

@@ -28,7 +28,8 @@ The application supports **two deployment modes**:
 
 ### Frontend
 - **Framework**: Svelte 5 (Runes API with `$props`, `$state`, `$derived`, `$effect`)
-- **Routing**: @roxi/routify v3 (file-based routing in `src/routes/`)
+- **Routing**: SvelteKit (file-based routing in `src/routes/`)
+- **Mode**: SPA mode with adapter-static (no SSR)
 - **Styling**: Tailwind CSS 4 with shadcn-svelte components
 - **Build Tool**: Vite 7
 - **Package Manager**: pnpm
@@ -88,13 +89,21 @@ sqlx migrate add migration_name
 
 ### Routing & Navigation
 
-- **Routify 3** generates routes from `src/routes/` directory structure
-- Routes auto-generated to `.routify/routes.default` (excluded from git/tsconfig)
-- Root layout at `src/routes/_module.svelte` handles:
-  - Authentication guards (redirects to `/login` if not authenticated)
-  - Conditional `MainLayout` application for app routes
-  - Legacy path normalization (`/dashboard` → `/app/dashboard`)
-- App routes live under `src/routes/app/`: dashboard, inventory, orders, customers, settings
+- **SvelteKit** file-based routing in `src/routes/` directory structure
+- SPA mode (no SSR) using `@sveltejs/adapter-static`
+- Route structure:
+  - `+layout.svelte` - Root layout (global error handling, DevTools)
+  - `+page.svelte` - Page components
+  - `+layout.ts` - Layout load functions (route guards)
+  - `+error.svelte` - Error/404 page
+- Root layout at `src/routes/+layout.svelte` handles:
+  - Global error boundary initialization
+  - Application-wide DevTools
+- App layout at `src/routes/app/+layout.svelte`:
+  - Wraps all `/app/*` routes with `MainLayout`
+  - Authentication guards in `+layout.ts` (redirects to `/login` if not authenticated)
+  - Permission checks before route access
+- App routes live under `src/routes/app/*/+page.svelte`: dashboard, inventory, orders, customers, settings, products, suppliers
 - Navigation data centralized in `src/lib/navigation/app-nav.ts`
 
 ### Layout System

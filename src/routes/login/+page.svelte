@@ -4,23 +4,15 @@
   import { Label } from "$lib/components/ui/label";
   import * as Card from "$lib/components/ui/card";
   import { login } from "$lib/auth/auth";
-  import { goto } from "@roxi/routify";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/stores";
   import { loginApi } from "$lib/api/client";
   import { messageBox } from "$lib/utils/message-box";
   import type { AppNavKey, Permission } from "$lib/navigation/app-nav";
 
   let isLoading = $state(false);
-  let navigate = $state((_path: string) => {});
-
   let username = $state("admin");
   let password = $state("admin123");
-
-  $effect(() => {
-      const unsub = goto.subscribe(fn => {
-          if (fn) navigate = fn;
-      });
-      return unsub;
-  });
 
   async function onSubmit(e: Event) {
     e.preventDefault();
@@ -36,8 +28,16 @@
       // Update auth state with permissions from backend
       login({ permissions: response.user.permissions as Permission[] });
 
-      // Navigate to dashboard
-      navigate('/app/dashboard');
+      // Get redirect URL from query parameter
+      const redirectTo = $page.url.searchParams.get('redirect');
+
+      // Navigate to redirect URL or default dashboard
+      if (redirectTo) {
+        const decodedUrl = decodeURIComponent(redirectTo);
+        goto(decodedUrl);
+      } else {
+        goto('/app/dashboard');
+      }
     } catch (err: any) {
       messageBox.toast.error(err.message || '登录失败');
     } finally {

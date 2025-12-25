@@ -73,7 +73,7 @@
 	<!-- DevTools panel -->
 	{#if isOpen}
 		<div
-			class="fixed bottom-20 right-4 z-50 h-[500px] w-[600px] overflow-hidden rounded-lg border border-gray-300 bg-white shadow-2xl"
+			class="fixed bottom-20 right-4 z-50 h-125 w-150 overflow-hidden rounded-lg border border-gray-300 bg-white shadow-2xl"
 		>
 			<!-- Header -->
 			<div class="flex items-center justify-between border-b bg-gray-100 px-4 py-2">

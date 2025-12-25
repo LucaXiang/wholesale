@@ -11,7 +11,7 @@
     ChevronsUpDown
   } from "@lucide/svelte";
   import { logout } from "$lib/auth/auth";
-  import { goto } from "@roxi/routify";
+  import { goto } from "$app/navigation";
   
   let { user } = $props<{
     user: {
@@ -20,14 +20,6 @@
       avatar: string;
     }
   }>();
-
-  let navigate = $state((_path: string) => {});
-  $effect(() => {
-     const unsub = goto.subscribe(fn => {
-        if(fn) navigate = fn;
-     });
-     return unsub;
-  });
 </script>
 
 <Sidebar.SidebarMenu>
@@ -79,7 +71,7 @@
         </DropdownMenu.Group>
         <DropdownMenu.Separator />
         <DropdownMenu.Group>
-          <DropdownMenu.Item onclick={() => navigate('/app/settings')}>
+          <DropdownMenu.Item onclick={() => goto('/app/settings')}>
             <BadgeCheck />
             账号设置
           </DropdownMenu.Item>
@@ -95,7 +87,7 @@
         <DropdownMenu.Separator />
         <DropdownMenu.Item onclick={async () => {
           await logout();
-          navigate('/login');
+          goto('/login');
         }}>
           <LogOut />
           退出登录

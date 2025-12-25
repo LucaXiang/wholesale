@@ -1,3 +1,16 @@
 pub mod auth;
+pub mod suppliers;
+pub mod customers;
+pub mod products;
+pub mod inventory_records;
 
 pub use auth::{Claims, LoginRequest, LoginResponse, UserInfo};
+pub use suppliers::{
+    BulkCreateSupplierRequest, CreateSupplierRequest, DeleteSuppliersRequest,
+    PaginatedSupplierResponse, SupplierListRequest, SupplierResponse, UpdateSupplierRequest,
+};
+pub use customers::{CreateCustomerRequest, CustomerResponse, UpdateCustomerRequest};
+pub use products::{CreateProductRequest, ProductResponse, UpdateProductRequest};
+pub use inventory_records::{
+    CreateInventoryRecordRequest, InventoryRecordResponse, UpdateInventoryRecordRequest,
+};

@@ -36,6 +36,57 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
     let protected_routes: Router<AppState> = Router::new()
         .route("/auth/me", get(routes::me))
         .route("/auth/logout", post(routes::logout))
+        // Suppliers
+        .route("/suppliers/bulk", post(routes::bulk_create_suppliers))
+        .route(
+            "/suppliers",
+            get(routes::list_suppliers)
+                .post(routes::create_supplier)
+                .delete(routes::bulk_delete_suppliers),
+        )
+        .route(
+            "/suppliers/{id}",
+            get(routes::get_supplier)
+                .put(routes::update_supplier)
+                .delete(routes::delete_supplier),
+        )
+        // Customers
+        .route(
+            "/customers",
+            get(routes::list_customers).post(routes::create_customer),
+        )
+        .route(
+            "/customers/{id}",
+            get(routes::get_customer)
+                .put(routes::update_customer)
+                .delete(routes::delete_customer),
+        )
+        // Products
+        .route(
+            "/products",
+            get(routes::list_products).post(routes::create_product),
+        )
+        .route(
+            "/products/{id}",
+            get(routes::get_product)
+                .put(routes::update_product)
+                .delete(routes::delete_product),
+        )
+        // Inventory Records
+        .route(
+            "/inventory-records",
+            get(routes::list_inventory_records).post(routes::create_inventory_record),
+        )
+        .route(
+            "/inventory-records/product/{product_id}",
+            get(routes::get_inventory_records_by_product),
+        )
+        .route(
+            "/inventory-records/{id}",
+            get(routes::get_inventory_record)
+                .put(routes::update_inventory_record)
+                .delete(routes::delete_inventory_record),
+        )
         .layer(axum_middleware::from_fn_with_state(
             state.clone(),
             middleware::auth_middleware,
@@ -46,7 +97,9 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
         .nest("/api", public_routes.merge(protected_routes))
         // Logging middleware (request ID and logging)
         .layer(axum_middleware::from_fn(middleware::request_id_middleware))
-        .layer(axum_middleware::from_fn(middleware::request_logging_middleware))
+        .layer(axum_middleware::from_fn(
+            middleware::request_logging_middleware,
+        ))
         // CORS layer
         .layer(middleware::cors_layer())
         // Tower HTTP trace layer

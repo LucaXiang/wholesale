@@ -6,7 +6,7 @@
 
 ### 前端
 - ✅ Svelte 5（Runes API）
-- ✅ Routify 3 文件路由
+- ✅ SvelteKit 文件路由系统
 - ✅ Tailwind CSS 4 + shadcn-svelte 组件
 - ✅ RBAC 权限路由系统
 - ✅ 响应式布局（侧边栏、面包屑）
@@ -303,6 +303,7 @@ VITE_API_URL=http://服务器IP:3000/api pnpm dev
 
 ### 项目文档
 
+- 📘 [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) - 项目结构说明（快速定位组件）
 - 📘 [CLAUDE.md](CLAUDE.md) - Claude Code 工作指南（技术架构说明）
 - 📘 [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md) - 功能开发完整指南
 - 📘 [DEPLOYMENT.md](DEPLOYMENT.md) - 单机和 Web 部署指南
@@ -311,7 +312,7 @@ VITE_API_URL=http://服务器IP:3000/api pnpm dev
 
 ## 技术栈
 
-- **前端**: Svelte 5, Routify 3, Tailwind CSS 4, shadcn-svelte
+- **前端**: Svelte 5, SvelteKit, Tailwind CSS 4, shadcn-svelte
 - **后端**: Rust, Axum 0.8, SQLx 0.8, PostgreSQL 16
 - **桌面**: Tauri v2
 - **认证**: JWT (jsonwebtoken), bcrypt
