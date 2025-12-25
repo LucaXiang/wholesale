@@ -1,0 +1,27 @@
+# 确保跨平台的行尾
+* text=auto
+
+# 文档
+*.md text
+
+# 脚本
+*.sh text eol=lf
+*.js text
+
+# Rust
+*.rs text
+Cargo.toml text
+Cargo.lock text
+
+# 前端
+*.svelte text
+*.ts text
+*.json text
+*.css text
+package.json text
+pnpm-lock.yaml text
+
+# 配置
+*.yml text
+*.yaml text
+.env.example text

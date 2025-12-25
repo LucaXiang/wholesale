@@ -1,0 +1,55 @@
+pub mod error;
+pub mod middleware;
+pub mod routes;
+
+use axum::{
+    extract::FromRef,
+    middleware as axum_middleware,
+    routing::{get, post},
+    Router,
+};
+use sqlx::PgPool;
+use std::sync::Arc;
+use tower_http::trace::TraceLayer;
+
+use crate::services::AuthService;
+
+#[derive(Clone, FromRef)]
+pub struct AppState {
+    pub pool: PgPool,
+    pub auth_service: Arc<AuthService>,
+}
+
+/// Create the main router with all routes
+pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
+    let state = AppState {
+        pool,
+        auth_service: auth_service.clone(),
+    };
+
+    // Public routes (no authentication required)
+    let public_routes: Router<AppState> = Router::new()
+        .route("/auth/login", post(routes::login))
+        .route("/health", get(routes::health));
+
+    // Protected routes (authentication required)
+    let protected_routes: Router<AppState> = Router::new()
+        .route("/auth/me", get(routes::me))
+        .route("/auth/logout", post(routes::logout))
+        .layer(axum_middleware::from_fn_with_state(
+            state.clone(),
+            middleware::auth_middleware,
+        ));
+
+    // Combine routes
+    Router::new()
+        .nest("/api", public_routes.merge(protected_routes))
+        // Logging middleware (request ID and logging)
+        .layer(axum_middleware::from_fn(middleware::request_id_middleware))
+        .layer(axum_middleware::from_fn(middleware::request_logging_middleware))
+        // CORS layer
+        .layer(middleware::cors_layer())
+        // Tower HTTP trace layer
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}

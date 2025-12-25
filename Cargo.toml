@@ -1,0 +1,16 @@
+[workspace]
+members = ["api-server", "src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["xzy"]
+license = "MIT"
+
+[workspace.dependencies]
+# 共享依赖版本
+tokio = { version = "1.43", features = ["full"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tracing = "0.1"
