@@ -301,6 +301,15 @@
 			sortable: true,
 		},
 		{
+			key: "created_at",
+			title: "创建时间",
+			value: (v: Supplier) => {
+				if (!v.created_at) return "-";
+				return new Date(v.created_at).toLocaleString();
+			},
+			sortable: true,
+		},
+		{
 			key: "actions",
 			title: "操作",
 			sortable: false,

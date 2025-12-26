@@ -75,6 +75,7 @@ pub async fn update_category(
     let args = CategoryUpdateArgs {
         name: req.name.as_deref(),
         description: req.description.as_deref(),
+        is_active: req.is_active,
     };
 
     let category = CategoryRepository::update(&pool, id, args)

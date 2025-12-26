@@ -1,7 +1,14 @@
 <script lang="ts">
     import ProductActions from "../actions/+page.svelte";
+    import type { ProductWithRelations } from "$lib/api/client";
     
-    let { row } = $props<{ row: any }>();
+    type ProductWithActions = ProductWithRelations & {
+        onEdit: () => void;
+        onDelete: () => void;
+        onView?: () => void;
+    };
+
+    let { row } = $props<{ row: ProductWithActions }>();
 </script>
 
 <ProductActions 

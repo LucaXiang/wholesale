@@ -11,6 +11,7 @@ pub struct CategoryCreateArgs<'a> {
 pub struct CategoryUpdateArgs<'a> {
     pub name: Option<&'a str>,
     pub description: Option<&'a str>,
+    pub is_active: Option<bool>,
 }
 
 pub struct CategoryRepository;
@@ -78,13 +79,16 @@ impl CategoryRepository {
             r#"
             UPDATE categories
             SET name = COALESCE($2, name),
-                description = COALESCE($3, description)
+                description = COALESCE($3, description),
+                is_active = COALESCE($4, is_active),
+                updated_at = NOW()
             WHERE id = $1
             RETURNING *
             "#,
             id,
             args.name,
-            args.description
+            args.description,
+            args.is_active
         )
         .fetch_one(pool)
         .await

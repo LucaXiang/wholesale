@@ -199,7 +199,9 @@ export const CreateCustomerRequestSchema = z.object({
 
 export type CreateCustomerRequest = z.infer<typeof CreateCustomerRequestSchema>;
 
-export const UpdateCustomerRequestSchema = CreateCustomerRequestSchema.partial();
+export const UpdateCustomerRequestSchema = CreateCustomerRequestSchema.partial().extend({
+	is_active: z.boolean().optional(),
+});
 export type UpdateCustomerRequest = z.infer<typeof UpdateCustomerRequestSchema>;
 
 // ===== Category Schemas =====
@@ -225,6 +227,7 @@ export type CreateCategoryRequest = z.infer<typeof CreateCategoryRequestSchema>;
 export const UpdateCategoryRequestSchema = z.object({
 	name: z.string().min(1).max(100).optional(),
 	description: z.string().optional(),
+	is_active: z.boolean().optional(),
 });
 
 export type UpdateCategoryRequest = z.infer<typeof UpdateCategoryRequestSchema>;
@@ -239,8 +242,6 @@ export const InventoryRecordSchema = z.object({
 	unit_price: DecimalSchema,
 	total_price: DecimalSchema,
 	note: z.string().nullable().optional(),
-	created_at: DateTimeSchema,
-	updated_at: DateTimeSchema,
 });
 
 export type InventoryRecord = z.infer<typeof InventoryRecordSchema>;

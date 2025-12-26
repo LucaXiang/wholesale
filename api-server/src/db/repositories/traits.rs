@@ -1,4 +1,4 @@
-use sqlx::{PgPool, QueryBuilder, Postgres};
+use sqlx::{PgPool, Postgres, QueryBuilder};
 
 /// Trait for repositories that support searching and filtering
 pub trait SearchableRepository {
@@ -12,6 +12,7 @@ pub trait SearchableRepository {
     fn searchable_columns() -> &'static [&'static str];
 
     /// Find records with search and pagination
+    #[allow(async_fn_in_trait)]
     async fn find_with_filter(
         pool: &PgPool,
         page: i64,
@@ -24,8 +25,10 @@ pub trait SearchableRepository {
 
         let mut query_builder: QueryBuilder<Postgres> =
             QueryBuilder::new(format!("SELECT * FROM {} WHERE is_active = true", table));
-        let mut count_builder: QueryBuilder<Postgres> =
-            QueryBuilder::new(format!("SELECT COUNT(*) FROM {} WHERE is_active = true", table));
+        let mut count_builder: QueryBuilder<Postgres> = QueryBuilder::new(format!(
+            "SELECT COUNT(*) FROM {} WHERE is_active = true",
+            table
+        ));
 
         if let Some(s) = search {
             if !s.is_empty() {

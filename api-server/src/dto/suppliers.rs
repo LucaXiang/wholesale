@@ -69,6 +69,8 @@ pub struct SupplierResponse {
     pub province: Option<String>,
     pub country: Option<String>,
     pub is_active: bool,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl From<crate::db::models::Supplier> for SupplierResponse {
@@ -86,6 +88,8 @@ impl From<crate::db::models::Supplier> for SupplierResponse {
             province: supplier.province,
             country: supplier.country,
             is_active: supplier.is_active,
+            created_at: supplier.created_at,
+            updated_at: supplier.updated_at,
         }
     }
 }

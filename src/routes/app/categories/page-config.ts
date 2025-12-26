@@ -72,6 +72,17 @@ export const categoriesConfig: CrudPageConfig<Category, CreateCategoryRequest> =
             headerClass: "w-[100px]",
         },
         {
+            key: "created_at",
+            title: "创建时间",
+            value: (v) => {
+                if (!v.created_at) return "-";
+                return new Date(v.created_at).toLocaleString();
+            },
+            sortable: true,
+            class: "w-[180px]",
+            headerClass: "w-[180px]",
+        },
+        {
             key: "actions",
             title: "操作",
             sortable: false,
