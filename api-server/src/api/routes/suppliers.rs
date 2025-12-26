@@ -1,22 +1,26 @@
 use crate::api::error::ApiError;
+use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::{
     SearchableRepository, SupplierCreateArgs, SupplierRepository, SupplierUpdateArgs,
 };
 use crate::dto::{
-    BulkCreateSupplierRequest, CreateSupplierRequest, DeleteSuppliersRequest,
+    BulkCreateSupplierRequest, CreateSupplierRequest, Claims, DeleteSuppliersRequest,
     PaginatedSupplierResponse, SupplierListRequest, SupplierResponse, UpdateSupplierRequest,
 };
 use axum::{
     extract::{Path, Query, State},
-    Json,
+    Extension, Json,
 };
 use sqlx::PgPool;
 
 /// GET /api/suppliers - Get all suppliers
 pub async fn list_suppliers(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Query(params): Query<SupplierListRequest>,
 ) -> Result<Json<PaginatedSupplierResponse>, ApiError> {
+    check_permission(&claims, "suppliers:read")?;
+
     let page = params.page.unwrap_or(1);
     let page_size = params.page_size.unwrap_or(10);
 
@@ -47,9 +51,12 @@ pub async fn list_suppliers(
 
 /// GET /api/suppliers/:id - Get supplier by ID
 pub async fn get_supplier(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<SupplierResponse>, ApiError> {
+    check_permission(&claims, "suppliers:read")?;
+
     let supplier = SupplierRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound(format!("Supplier {} not found", id)))?;
@@ -58,9 +65,12 @@ pub async fn get_supplier(
 
 /// POST /api/suppliers - Create new supplier
 pub async fn create_supplier(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<CreateSupplierRequest>,
 ) -> Result<Json<SupplierResponse>, ApiError> {
+    check_permission(&claims, "suppliers:create")?;
+
     let args = SupplierCreateArgs {
         name: &payload.name,
         contact_person: payload.contact_person.as_deref(),
@@ -81,10 +91,13 @@ pub async fn create_supplier(
 
 /// PUT /api/suppliers/:id - Update supplier (partial update)
 pub async fn update_supplier(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
     Json(payload): Json<UpdateSupplierRequest>,
 ) -> Result<Json<SupplierResponse>, ApiError> {
+    check_permission(&claims, "suppliers:update")?;
+
     let args = SupplierUpdateArgs {
         name: payload.name.as_deref(),
         contact_person: payload.contact_person.as_deref(),
@@ -105,27 +118,36 @@ pub async fn update_supplier(
 
 /// DELETE /api/suppliers/:id - Delete supplier (soft delete)
 pub async fn delete_supplier(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "suppliers:delete")?;
+
     SupplierRepository::delete(&pool, id).await?;
     Ok(Json(()))
 }
 
 /// DELETE /api/suppliers - Bulk delete suppliers (soft delete)
 pub async fn bulk_delete_suppliers(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<DeleteSuppliersRequest>,
 ) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "suppliers:delete")?;
+
     SupplierRepository::delete_bulk(&pool, &payload.ids).await?;
     Ok(Json(()))
 }
 
 /// POST /api/suppliers/bulk - Bulk create suppliers
 pub async fn bulk_create_suppliers(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<BulkCreateSupplierRequest>,
 ) -> Result<Json<Vec<SupplierResponse>>, ApiError> {
+    check_permission(&claims, "suppliers:create")?;
+
     if payload.items.is_empty() {
         return Ok(Json(Vec::new()));
     }

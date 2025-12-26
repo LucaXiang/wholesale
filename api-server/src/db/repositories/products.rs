@@ -9,13 +9,14 @@ pub struct ProductCreateArgs<'a> {
     pub name: &'a str,
     pub sku: &'a str,
     pub product_id: i64,
-    pub barcode: &'a str,
+    pub barcode: Option<&'a str>,
     pub description: Option<&'a str>,
     pub tax_rate: i32,
     pub price: Decimal,
     pub stock_quantity: i32,
     pub category_id: i64,
     pub sub_category: Option<&'a str>,
+    pub base_unit: &'a str,
 }
 
 pub struct ProductUpdateArgs<'a> {
@@ -28,6 +29,7 @@ pub struct ProductUpdateArgs<'a> {
     pub price: Option<Decimal>,
     pub category_id: Option<i64>,
     pub sub_category: Option<&'a str>,
+    pub base_unit: Option<&'a str>,
 }
 
 pub struct ProductRepository;
@@ -130,7 +132,7 @@ impl ProductRepository {
             SELECT
                 p.id, p.supplier_id, p.name, p.sku, p.product_id, p.barcode,
                 p.description, p.tax_rate, p.price, p.stock_quantity,
-                p.category_id, p.sub_category, p.is_active, p.created_at, p.updated_at,
+                p.category_id, p.sub_category, p.base_unit, p.is_active, p.created_at, p.updated_at,
                 s.name as supplier_name,
                 c.name as category_name
             FROM products p
@@ -224,8 +226,8 @@ impl ProductRepository {
         sqlx::query_as!(
             Product,
             r#"
-            INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             RETURNING *
             "#,
             args.supplier_id,
@@ -238,7 +240,8 @@ impl ProductRepository {
             args.category_id,
             args.sub_category,
             args.product_id,
-            args.barcode
+            args.barcode,
+            args.base_unit
         )
         .fetch_one(pool)
         .await
@@ -250,7 +253,7 @@ impl ProductRepository {
         products: Vec<ProductCreateArgs<'_>>,
     ) -> Result<Vec<Product>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode) "
+            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit) "
         );
 
         query_builder.push_values(products, |mut b, product| {
@@ -264,7 +267,8 @@ impl ProductRepository {
                 .push_bind(product.category_id)
                 .push_bind(product.sub_category)
                 .push_bind(product.product_id)
-                .push_bind(product.barcode);
+                .push_bind(product.barcode)
+                .push_bind(product.base_unit);
         });
 
         query_builder.push(" RETURNING *");
@@ -293,7 +297,8 @@ impl ProductRepository {
                 category_id = COALESCE($7, category_id),
                 sub_category = COALESCE($8, sub_category),
                 product_id = COALESCE($9, product_id),
-                barcode = COALESCE($10, barcode)
+                barcode = COALESCE($10, barcode),
+                base_unit = COALESCE($11, base_unit)
             WHERE id = $1
             RETURNING *
             "#,
@@ -306,7 +311,8 @@ impl ProductRepository {
             args.category_id,
             args.sub_category,
             args.product_id,
-            args.barcode
+            args.barcode,
+            args.base_unit
         )
         .fetch_one(pool)
         .await

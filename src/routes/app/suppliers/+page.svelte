@@ -67,6 +67,7 @@
 		csvFields,
 		exportName: "供应商导出",
 		apis: {
+			list: getSuppliersApi,
 			createBulk: createSuppliersBulkApi,
 			deleteBulk: (ids) => deleteSuppliersBulkApi(ids.map(Number)),
 		},
@@ -446,7 +447,11 @@
 				<Plus class="mr-2 h-4 w-4" />
 				新增供应商
 			</Button>
-            <CsvImportMenu templateData={tableOps.templateData} onImport={(data) => tableOps.handleImport(data)} />
+            <CsvImportMenu 
+                templateData={tableOps.templateData} 
+                onImport={(data) => tableOps.handleImport(data)} 
+                onExportAll={() => tableOps.handleExportAll()}
+            />
         </div>
 	</div>
     

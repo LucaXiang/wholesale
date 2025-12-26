@@ -1,6 +1,6 @@
 import type { ZodSchema } from "zod";
 
-export type FieldType = "text" | "number" | "email" | "tel" | "textarea" | "select" | "date" | "picker" | "switch";
+export type FieldType = "text" | "number" | "email" | "tel" | "textarea" | "select" | "date" | "picker" | "switch" | "password" | "permissions";
 
 export interface FieldOption {
     label: string;
@@ -15,6 +15,7 @@ export interface FieldConfig {
     placeholder?: string;
     required?: boolean; // For UI indication (red asterisk)
     disabled?: boolean;
+    readonly?: boolean;
     options?: FieldOption[]; // For select inputs
     loadOptions?: (query: string) => Promise<FieldOption[]>; // For picker inputs
     labelKey?: string; // Key in the data object to get the display label for picker

@@ -16,7 +16,7 @@
   let { user } = $props<{
     user: {
       name: string;
-      email: string;
+      username: string;
       avatar: string;
     }
   }>();
@@ -38,7 +38,7 @@
             </Avatar.Root>
             <div class="grid flex-1 text-left text-sm leading-tight">
               <span class="truncate font-semibold">{user.name}</span>
-              <span class="truncate text-xs">{user.email}</span>
+              <span class="truncate text-xs">{user.username}</span>
             </div>
             <ChevronsUpDown class="ml-auto size-4" />
           </Sidebar.SidebarMenuButton>
@@ -58,7 +58,7 @@
             </Avatar.Root>
             <div class="grid flex-1 text-left text-sm leading-tight">
               <span class="truncate font-semibold">{user.name}</span>
-              <span class="truncate text-xs">{user.email}</span>
+              <span class="truncate text-xs">{user.username}</span>
             </div>
           </div>
         </DropdownMenu.Label>

@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { get } from 'svelte/store';
-import { auth } from '$lib/auth/auth';
+import { auth, hasPermission } from '$lib/auth/auth';
 import { defaultAppHref, appRouteTitles, type AppNavKey } from '$lib/navigation/app-nav';
 import type { LayoutLoad } from './$types';
 
@@ -22,12 +22,13 @@ export const load: LayoutLoad = ({ url }) => {
   const pathParts = url.pathname.split('/');
   if (pathParts.length >= 3 && pathParts[1] === 'app') {
     const key = pathParts[2] as AppNavKey;
-    const required = key;
 
-    // 检查是否有权限
-    const hasPermission = permissions.includes('*') || permissions.includes(required);
+    // 路由需要对应资源的读权限
+    // 例如：/app/categories 需要 categories:read 权限
+    const requiredPermission = `${key}:read`;
 
-    if (!hasPermission && url.pathname !== defaultAppHref) {
+    // 使用统一的权限检查函数
+    if (!hasPermission(requiredPermission, permissions) && url.pathname !== defaultAppHref) {
       // 权限不足，重定向到默认页面
       throw redirect(307, defaultAppHref);
     }

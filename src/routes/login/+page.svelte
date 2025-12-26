@@ -26,7 +26,10 @@
       localStorage.setItem('auth_token', response.token);
 
       // Update auth state with permissions from backend
-      login({ permissions: response.user.permissions as Permission[] });
+      login({ 
+        permissions: response.user.permissions as Permission[],
+        user: response.user
+      });
 
       // Get redirect URL from query parameter
       const redirectTo = $page.url.searchParams.get('redirect');

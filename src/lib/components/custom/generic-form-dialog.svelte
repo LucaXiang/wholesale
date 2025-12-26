@@ -8,6 +8,7 @@
     import { cn } from "$lib/utils";
 	import { LoaderCircle } from "@lucide/svelte";
     import ModalPicker from "./modal-picker.svelte";
+    import PermissionSelectorDialog from "./permission-selector-dialog.svelte";
     import type { FormConfig, FieldConfig } from "$lib/types/form";
     import { untrack } from "svelte";
     import { slide } from "svelte/transition";
@@ -17,13 +18,15 @@
 		initialData = null,
 		isLoading = false,
         config,
-		onSubmit
+		onSubmit,
+        className
 	} = $props<{
 		open: boolean;
 		initialData: T | null;
 		isLoading?: boolean;
         config: FormConfig<T>;
 		onSubmit: (data: T) => Promise<void>;
+        className?: string;
 	}>();
 
 	// Form state
@@ -135,7 +138,7 @@
                     disabled={field.disabled}
                     onblur={() => validateField(field.name)}
                     class={cn(
-                        "flex min-h-25 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                        "flex min-h-25 w-full rounded-md border border-input bg-white dark:bg-input/30 px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
                         errors[field.name] && "border-destructive focus-visible:ring-destructive"
                     )}
                 ></textarea>
@@ -198,18 +201,30 @@
                     {/if}
                 </div>
             {:else if field.type === 'switch'}
-                <div class="flex items-center space-x-2">
-                    <input
-                        type="checkbox"
-                        id={field.name}
-                        class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                        bind:checked={formData[field.name] as boolean}
-                        disabled={field.disabled}
-                    />
-                    <Label for={field.name} class="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                        {field.placeholder || (formData[field.name] ? "Active" : "Inactive")}
-                    </Label>
-                </div>
+                <!-- Switch converted to Select -->
+                {@const val = formData[field.name] ? "true" : "false"}
+                <Select.Root
+                    type="single"
+                    value={val}
+                    onValueChange={(v) => {
+                        // @ts-ignore
+                        formData[field.name] = (v === "true");
+                        validateField(field.name);
+                    }}
+                >
+                    <Select.Trigger id={field.name} class={cn(errors[field.name] && "border-destructive focus:ring-destructive")}>
+                        {formData[field.name] ? "是" : "否"}
+                    </Select.Trigger>
+                    <Select.Content>
+                        <Select.Item value="true">是</Select.Item>
+                        <Select.Item value="false">否</Select.Item>
+                    </Select.Content>
+                </Select.Root>
+            {:else if field.type === 'permissions'}
+                <PermissionSelectorDialog 
+                    bind:value={formData[field.name]} 
+                    readonly={field.readonly} 
+                />
             {:else}
                 <div class="flex gap-2">
                     <Input
@@ -217,7 +232,8 @@
                         type={field.type || 'text'}
                         bind:value={formData[field.name] as string}
                         placeholder={field.placeholder}
-                        disabled={field.disabled}
+                        disabled={field.disabled || field.readonly}
+                        readonly={field.readonly}
                         onblur={() => validateField(field.name)}
                         class={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
                     />
@@ -246,7 +262,8 @@
 <Dialog.Dialog bind:open>
 	<Dialog.Content class={cn(
 		"sm:max-w-160 flex flex-col p-0 gap-0 overflow-hidden transition-[height]",
-		config.tabs.length > 1 ? "h-[80vh]" : "max-h-[85vh]"
+		config.tabs.length > 1 ? "h-[80vh]" : "max-h-[85vh]",
+        className
 	)}>
         {#if config.tabs.length > 1}
             <Tabs.Root value={config.tabs[0].id} class="flex flex-col h-full w-full overflow-hidden">

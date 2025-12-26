@@ -81,7 +81,17 @@ export async function apiRequest<T>(
 			}
 
 			// Handle nested error object from backend ({ error: { message: "...", ... } })
-			const errorMessage = error.error?.message || error.message || '请求失败';
+			let errorMessage = error.error?.message || error.message || '请求失败';
+			
+			// Translate permission error
+			if (response.status === 403) {
+				const match = errorMessage.match(/Requires permission: (.+)/);
+				if (match) {
+					const readable = getReadablePermission(match[1].trim());
+					errorMessage = `权限不足: 需要 ${readable}`;
+				}
+			}
+
 			const errorCode = error.error?.code || error.code;
 			const apiError = new ApiError(errorMessage, response.status, errorCode);
 
@@ -119,6 +129,8 @@ function showErrorToast(error: ApiError): void {
 		return;
 	} else if (error.status === 404) {
 		toast.error('资源不存在');
+	} else if (error.status === 403) {
+		toast.error(error.message);
 	} else if (error.status === 409) {
 		// Conflict - show specific message from backend
 		toast.error(error.message);
@@ -136,6 +148,8 @@ function showErrorToast(error: ApiError): void {
 	}
 }
 
+import { getReadablePermission } from '$lib/auth/permission-config';
+
 // ===== Type Imports from Schemas =====
 
 import {
@@ -147,6 +161,9 @@ import {
 	type UpdateProductRequest,
 	type PaginatedProductResponse,
 	type PaginatedProductWithRelationsResponse,
+	type ProductUnit,
+	type CreateProductUnitRequest,
+	type UpdateProductUnitRequest,
 	type Supplier,
 	type CreateSupplierRequest,
 	type UpdateSupplierRequest,
@@ -154,23 +171,32 @@ import {
 	type Customer,
 	type CreateCustomerRequest,
 	type UpdateCustomerRequest,
+	type PaginatedCustomerResponse,
 	type Category,
 	type CreateCategoryRequest,
 	type UpdateCategoryRequest,
 	type InventoryRecord,
 	type CreateInventoryRecordRequest,
 	type UpdateInventoryRecordRequest,
+	type User,
+	type CreateUserRequest,
+	type UpdateUserRequest,
+	type PaginatedUserResponse,
 	LoginResponseSchema,
 	UserInfoSchema,
 	ProductSchema,
 	ProductWithRelationsSchema,
 	PaginatedProductSchema,
 	PaginatedProductWithRelationsSchema,
+	ProductUnitSchema,
 	SupplierSchema,
 	PaginatedSupplierSchema,
 	CustomerSchema,
+	PaginatedCustomerSchema,
 	CategorySchema,
 	InventoryRecordSchema,
+	UserSchema,
+	PaginatedUserSchema,
 } from './schemas';
 
 // Re-export types for backward compatibility
@@ -181,6 +207,9 @@ export type {
 	ProductWithRelations,
 	CreateProductRequest,
 	UpdateProductRequest,
+	ProductUnit,
+	CreateProductUnitRequest,
+	UpdateProductUnitRequest,
 	Supplier,
 	CreateSupplierRequest,
 	UpdateSupplierRequest,
@@ -193,6 +222,11 @@ export type {
 	InventoryRecord,
 	CreateInventoryRecordRequest,
 	UpdateInventoryRecordRequest,
+	User,
+	CreateUserRequest,
+	UpdateUserRequest,
+	PaginatedUserResponse,
+	PaginatedCustomerResponse,
 };
 
 // ===== Auth API =====
@@ -295,10 +329,21 @@ export async function createSuppliersBulkApi(items: CreateSupplierRequest[]): Pr
 
 // ===== Customers API =====
 
-export async function getCustomersApi(): Promise<Customer[]> {
-	const data = await apiRequest<Customer[]>('/customers');
+export async function getCustomersApi(params?: {
+	page?: number;
+	pageSize?: number;
+	search?: string;
+	searchKey?: string;
+}): Promise<PaginatedCustomerResponse> {
+	const query = new URLSearchParams();
+	if (params?.page) query.append('page', params.page.toString());
+	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
+	if (params?.search) query.append('search', params.search);
+	if (params?.searchKey) query.append('search_key', params.searchKey);
+
+	const data = await apiRequest<PaginatedCustomerResponse>(`/customers?${query.toString()}`);
 	// Runtime validation
-	return data.map((item) => CustomerSchema.parse(item));
+	return PaginatedCustomerSchema.parse(data);
 }
 
 export async function getCustomerApi(id: number): Promise<Customer> {
@@ -324,6 +369,20 @@ export async function updateCustomerApi(id: number, data: UpdateCustomerRequest)
 export async function deleteCustomerApi(id: number): Promise<void> {
 	return apiRequest<void>(`/customers/${id}`, {
 		method: 'DELETE',
+	});
+}
+
+export async function createCustomersBulkApi(items: CreateCustomerRequest[]): Promise<Customer[]> {
+	return apiRequest<Customer[]>('/customers/bulk', {
+		method: 'POST',
+		body: JSON.stringify({ items }),
+	});
+}
+
+export async function deleteCustomersBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/customers', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
 	});
 }
 
@@ -388,6 +447,59 @@ export async function createProductsBulkApi(items: CreateProductRequest[]): Prom
 	});
 }
 
+// ===== Product Units API =====
+
+export async function getProductUnitsApi(productId: number): Promise<ProductUnit[]> {
+	const data = await apiRequest<ProductUnit[]>(`/product-units/product/${productId}`);
+	// Runtime validation
+	return data.map((item) => ProductUnitSchema.parse(item));
+}
+
+export async function getProductUnitApi(id: number): Promise<ProductUnit> {
+	const data = await apiRequest<ProductUnit>(`/product-units/${id}`);
+	// Runtime validation
+	return ProductUnitSchema.parse(data);
+}
+
+export async function getProductUnitByBarcodeApi(barcode: string): Promise<ProductUnit> {
+	const data = await apiRequest<ProductUnit>(`/product-units/barcode/${encodeURIComponent(barcode)}`);
+	// Runtime validation
+	return ProductUnitSchema.parse(data);
+}
+
+export async function getDefaultProductUnitApi(productId: number): Promise<ProductUnit> {
+	const data = await apiRequest<ProductUnit>(`/product-units/product/${productId}/default`);
+	// Runtime validation
+	return ProductUnitSchema.parse(data);
+}
+
+export async function createProductUnitApi(data: CreateProductUnitRequest): Promise<ProductUnit> {
+	return apiRequest<ProductUnit>('/product-units', {
+		method: 'POST',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function updateProductUnitApi(id: number, data: UpdateProductUnitRequest): Promise<ProductUnit> {
+	return apiRequest<ProductUnit>(`/product-units/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function deleteProductUnitApi(id: number): Promise<void> {
+	return apiRequest<void>(`/product-units/${id}`, {
+		method: 'DELETE',
+	});
+}
+
+export async function createProductUnitsBulkApi(units: CreateProductUnitRequest[]): Promise<ProductUnit[]> {
+	return apiRequest<ProductUnit[]>('/product-units/batch', {
+		method: 'POST',
+		body: JSON.stringify(units),
+	});
+}
+
 // ===== Inventory Records API =====
 
 export async function getInventoryRecordsApi(): Promise<InventoryRecord[]> {
@@ -443,21 +555,72 @@ export async function getCategoryApi(id: number): Promise<Category> {
 }
 
 export async function createCategoryApi(data: CreateCategoryRequest): Promise<Category> {
-    return apiRequest<Category>('/categories', {
-        method: 'POST',
-        body: JSON.stringify(data),
-    });
+	return apiRequest<Category>('/categories', {
+		method: 'POST',
+		body: JSON.stringify(data),
+	});
 }
 
 export async function updateCategoryApi(id: number, data: UpdateCategoryRequest): Promise<Category> {
-    return apiRequest<Category>(`/categories/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(data),
-    });
+	return apiRequest<Category>(`/categories/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data),
+	});
 }
 
 export async function deleteCategoryApi(id: number): Promise<void> {
-    return apiRequest<void>(`/categories/${id}`, {
-        method: 'DELETE',
-    });
+	return apiRequest<void>(`/categories/${id}`, {
+		method: 'DELETE',
+	});
 }
+
+// ===== Users API =====
+
+export async function getUsersApi(params?: {
+	page?: number;
+	pageSize?: number;
+	search?: string;
+	searchKey?: string;
+}): Promise<PaginatedUserResponse> {
+	const query = new URLSearchParams();
+	if (params?.page) query.append('page', params.page.toString());
+	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
+	if (params?.search) query.append('search', params.search);
+	if (params?.searchKey) query.append('search_key', params.searchKey);
+
+	const data = await apiRequest<PaginatedUserResponse>(`/users?${query.toString()}`);
+	return PaginatedUserSchema.parse(data);
+}
+
+export async function getUserApi(id: number): Promise<User> {
+	const data = await apiRequest<User>(`/users/${id}`);
+	return UserSchema.parse(data);
+}
+
+export async function createUserApi(data: CreateUserRequest): Promise<User> {
+	return apiRequest<User>('/users', {
+		method: 'POST',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function updateUserApi(id: number, data: UpdateUserRequest): Promise<User> {
+	return apiRequest<User>(`/users/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data),
+	});
+}
+
+export async function deleteUserApi(id: number): Promise<void> {
+	return apiRequest<void>(`/users/${id}`, {
+		method: 'DELETE',
+	});
+}
+
+export async function deleteUsersBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/users', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+

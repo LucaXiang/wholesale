@@ -62,9 +62,12 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
                 .delete(routes::delete_supplier),
         )
         // Customers
+        .route("/customers/bulk", post(routes::create_customers_bulk))
         .route(
             "/customers",
-            get(routes::list_customers).post(routes::create_customer),
+            get(routes::list_customers)
+                .post(routes::create_customer)
+                .delete(routes::delete_customers_bulk),
         )
         .route(
             "/customers/{id}",
@@ -86,6 +89,27 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
                 .put(routes::update_product)
                 .delete(routes::delete_product),
         )
+        // Product Units
+        .route("/product-units/batch", post(routes::batch_create_product_units))
+        .route(
+            "/product-units/product/{product_id}",
+            get(routes::list_product_units),
+        )
+        .route(
+            "/product-units/product/{product_id}/default",
+            get(routes::get_default_product_unit),
+        )
+        .route(
+            "/product-units/barcode/{barcode}",
+            get(routes::get_product_unit_by_barcode),
+        )
+        .route(
+            "/product-units/{id}",
+            get(routes::get_product_unit)
+                .put(routes::update_product_unit)
+                .delete(routes::delete_product_unit),
+        )
+        .route("/product-units", post(routes::create_product_unit))
         // Inventory Records
         .route(
             "/inventory-records",
@@ -100,6 +124,12 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
             get(routes::get_inventory_record)
                 .put(routes::update_inventory_record)
                 .delete(routes::delete_inventory_record),
+        )
+        // Users (Admin only)
+        .nest(
+            "/users",
+            routes::users::router()
+                .layer(axum_middleware::from_fn(middleware::auth::require_admin)),
         )
         .layer(axum_middleware::from_fn_with_state(
             state.clone(),

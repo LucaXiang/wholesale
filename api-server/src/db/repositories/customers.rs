@@ -1,7 +1,7 @@
 use crate::db::models::Customer;
 use crate::db::repositories::SearchableRepository;
 use crate::impl_soft_delete;
-use sqlx::PgPool;
+use sqlx::{PgPool, QueryBuilder};
 
 pub struct CustomerCreateArgs<'a> {
     pub name: &'a str,
@@ -55,6 +55,8 @@ impl CustomerRepository {
         .await
     }
 
+    // find_with_filter is now provided by SearchableRepository trait
+
     /// Get customer by ID
     pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<Customer>, sqlx::Error> {
         sqlx::query_as!(Customer, "SELECT * FROM customers WHERE id = $1", id)
@@ -87,6 +89,36 @@ impl CustomerRepository {
         )
         .fetch_one(pool)
         .await
+    }
+
+    /// Bulk create customers
+    pub async fn create_bulk(
+        pool: &PgPool,
+        customers: Vec<CustomerCreateArgs<'_>>,
+    ) -> Result<Vec<Customer>, sqlx::Error> {
+        let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
+            "INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country) "
+        );
+
+        query_builder.push_values(customers, |mut b, customer| {
+            b.push_bind(customer.name)
+                .push_bind(customer.contact_person)
+                .push_bind(customer.phone)
+                .push_bind(customer.email)
+                .push_bind(customer.address)
+                .push_bind(customer.nif)
+                .push_bind(customer.postal_code)
+                .push_bind(customer.city)
+                .push_bind(customer.province)
+                .push_bind(customer.country);
+        });
+
+        query_builder.push(" RETURNING *");
+
+        query_builder
+            .build_query_as::<Customer>()
+            .fetch_all(pool)
+            .await
     }
 
     /// Update customer
@@ -127,7 +159,6 @@ impl CustomerRepository {
         .fetch_one(pool)
         .await
     }
-
 }
 
 // Implement soft delete methods using macro

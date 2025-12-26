@@ -1,27 +1,61 @@
 use crate::api::error::ApiError;
+use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::customers::{CustomerCreateArgs, CustomerUpdateArgs};
-use crate::db::repositories::CustomerRepository;
-use crate::dto::{CreateCustomerRequest, CustomerResponse, UpdateCustomerRequest};
+use crate::db::repositories::{CustomerRepository, SearchableRepository};
+use crate::dto::{
+    Claims, CreateCustomerRequest, CustomerListRequest, CustomerResponse,
+    PaginatedCustomerResponse, UpdateCustomerRequest,
+};
 use axum::{
-    extract::{Path, State},
-    Json,
+    extract::{Path, Query, State},
+    Extension, Json,
 };
 use sqlx::PgPool;
 
 /// GET /api/customers - Get all customers
 pub async fn list_customers(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
-) -> Result<Json<Vec<CustomerResponse>>, ApiError> {
-    let customers = CustomerRepository::find_all(&pool).await?;
+    Query(params): Query<CustomerListRequest>,
+) -> Result<Json<PaginatedCustomerResponse>, ApiError> {
+    check_permission(&claims, "customers:read")?;
+
+    let page = params.page.unwrap_or(1);
+    let page_size = params.page_size.unwrap_or(10);
+
+    let (customers, total) = CustomerRepository::find_with_filter(
+        &pool,
+        page,
+        page_size,
+        params.search,
+        params.search_key,
+    )
+    .await?;
+
     let responses: Vec<CustomerResponse> = customers.into_iter().map(Into::into).collect();
-    Ok(Json(responses))
+    let total_pages = if page_size > 0 {
+        (total as f64 / page_size as f64).ceil() as i64
+    } else {
+        1
+    };
+
+    Ok(Json(PaginatedCustomerResponse {
+        items: responses,
+        total,
+        page,
+        page_size,
+        total_pages,
+    }))
 }
 
 /// GET /api/customers/:id - Get customer by ID
 pub async fn get_customer(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<CustomerResponse>, ApiError> {
+    check_permission(&claims, "customers:read")?;
+
     let customer = CustomerRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound(format!("Customer {} not found", id)))?;
@@ -30,9 +64,12 @@ pub async fn get_customer(
 
 /// POST /api/customers - Create new customer
 pub async fn create_customer(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<CreateCustomerRequest>,
 ) -> Result<Json<CustomerResponse>, ApiError> {
+    check_permission(&claims, "customers:create")?;
+
     let args = CustomerCreateArgs {
         name: &payload.name,
         contact_person: payload.contact_person.as_deref(),
@@ -53,10 +90,13 @@ pub async fn create_customer(
 
 /// PUT /api/customers/:id - Update customer (partial update)
 pub async fn update_customer(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
     Json(payload): Json<UpdateCustomerRequest>,
 ) -> Result<Json<CustomerResponse>, ApiError> {
+    check_permission(&claims, "customers:update")?;
+
     let args = CustomerUpdateArgs {
         name: payload.name.as_deref(),
         contact_person: payload.contact_person.as_deref(),
@@ -77,9 +117,68 @@ pub async fn update_customer(
 
 /// DELETE /api/customers/:id - Delete customer (soft delete)
 pub async fn delete_customer(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "customers:delete")?;
+
     CustomerRepository::delete(&pool, id).await?;
+    Ok(Json(()))
+}
+
+#[derive(serde::Deserialize)]
+pub struct BulkCreateCustomersRequest {
+    pub items: Vec<CreateCustomerRequest>,
+}
+
+/// POST /api/customers/bulk - Bulk create customers
+pub async fn create_customers_bulk(
+    Extension(claims): Extension<Claims>,
+    State(pool): State<PgPool>,
+    Json(payload): Json<BulkCreateCustomersRequest>,
+) -> Result<Json<Vec<CustomerResponse>>, ApiError> {
+    check_permission(&claims, "customers:create")?;
+
+    if payload.items.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+
+    let args: Vec<CustomerCreateArgs> = payload
+        .items
+        .iter()
+        .map(|item| CustomerCreateArgs {
+            name: &item.name,
+            contact_person: item.contact_person.as_deref(),
+            phone: item.phone.as_deref(),
+            email: item.email.as_deref(),
+            address: item.address.as_deref(),
+            nif: item.nif.as_deref(),
+            postal_code: item.postal_code.as_deref(),
+            city: item.city.as_deref(),
+            province: item.province.as_deref(),
+            country: item.country.as_deref(),
+        })
+        .collect();
+
+    let customers = CustomerRepository::create_bulk(&pool, args).await?;
+    let responses: Vec<CustomerResponse> = customers.into_iter().map(Into::into).collect();
+    Ok(Json(responses))
+}
+
+#[derive(serde::Deserialize)]
+pub struct BulkDeleteCustomersRequest {
+    pub ids: Vec<i64>,
+}
+
+/// DELETE /api/customers - Bulk delete customers
+pub async fn delete_customers_bulk(
+    Extension(claims): Extension<Claims>,
+    State(pool): State<PgPool>,
+    Json(payload): Json<BulkDeleteCustomersRequest>,
+) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "customers:delete")?;
+
+    CustomerRepository::delete_bulk(&pool, &payload.ids).await?;
     Ok(Json(()))
 }

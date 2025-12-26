@@ -36,6 +36,9 @@ export const categoriesConfig: CrudPageConfig<Category, CreateCategoryRequest> =
 
             // Client-side pagination
             const total = filtered.length;
+            if (params.pageSize === 0) {
+                return { items: filtered, total };
+            }
             const start = (params.page - 1) * params.pageSize;
             const end = start + params.pageSize;
             const items = filtered.slice(start, end);

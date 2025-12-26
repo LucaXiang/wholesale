@@ -15,6 +15,7 @@ export interface TableOperationsConfig<T, CreateReq> {
     state: TableState<T>;
     csvFields: CsvFieldConfig[];
     apis: {
+        list?: (params: any) => Promise<{ items: T[]; total: number }>;
         createBulk?: (data: CreateReq[]) => Promise<any>;
         deleteBulk?: (ids: any[]) => Promise<any>;
     };
@@ -194,6 +195,55 @@ export class TableOperations<T = any, CreateReq = any> {
         utils.book_append_sheet(wb, ws, "Sheet1");
         writeFile(wb, `${exportName || "export"}.csv`, { bookType: "csv" });
         toast.success(`成功导出 ${dataToExport.length} 条数据`);
+    }
+
+    async handleExportAll() {
+        const { state, csvFields, exportName, apis } = this.config;
+
+        if (!apis.list) {
+            toast.warning("未配置列表接口，无法导出全部");
+            return;
+        }
+
+        const toastId = toast.loading("正在导出全部数据...");
+
+        try {
+            // Fetch all data (pageSize: 0 means no limit/all for server-side pagination)
+            // Use current search filters if any
+            const res = await apis.list({
+                page: 1,
+                pageSize: 0,
+                search: state.searchQuery,
+                searchKey: state.searchKey
+            });
+
+            if (res.items.length === 0) {
+                toast.dismiss(toastId);
+                toast.warning("没有数据可导出");
+                return;
+            }
+
+            const dataToExport = res.items.map((item: any) => {
+                const row: any = {};
+                csvFields.forEach(field => {
+                    const value = item[field.key];
+                    row[field.header] = value === null || value === undefined ? "" : value;
+                });
+                return row;
+            });
+
+            const ws = utils.json_to_sheet(dataToExport);
+            const wb = utils.book_new();
+            utils.book_append_sheet(wb, ws, "Sheet1");
+            writeFile(wb, `${exportName || "export"}_all.csv`, { bookType: "csv" });
+            
+            toast.dismiss(toastId);
+            toast.success(`成功导出 ${res.items.length} 条数据`);
+        } catch (error) {
+            console.error("Export all error:", error);
+            toast.dismiss(toastId);
+            toast.error("导出失败");
+        }
     }
 
     get templateData() {

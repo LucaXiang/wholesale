@@ -1,22 +1,26 @@
 use crate::api::error::ApiError;
+use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::products::{ProductCreateArgs, ProductUpdateArgs};
 use crate::db::repositories::ProductRepository;
 use crate::dto::{
-    BulkCreateProductRequest, CreateProductRequest, DeleteProductsRequest,
+    BulkCreateProductRequest, Claims, CreateProductRequest, DeleteProductsRequest,
     PaginatedProductWithRelationsResponse, ProductListRequest, ProductResponse,
     ProductWithRelationsResponse, UpdateProductRequest,
 };
 use axum::{
     extract::{Path, Query, State},
-    Json,
+    Extension, Json,
 };
 use sqlx::PgPool;
 
 /// GET /api/products - Get all products with pagination and search (optimized with JOIN)
 pub async fn list_products(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Query(query): Query<ProductListRequest>,
 ) -> Result<Json<PaginatedProductWithRelationsResponse>, ApiError> {
+    check_permission(&claims, "products:read")?;
+
     let page = query.page.unwrap_or(1);
     let page_size = query.page_size.unwrap_or(10);
 
@@ -44,9 +48,12 @@ pub async fn list_products(
 
 /// GET /api/products/:id - Get product by ID
 pub async fn get_product(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<ProductResponse>, ApiError> {
+    check_permission(&claims, "products:read")?;
+
     let product = ProductRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound(format!("Product {} not found", id)))?;
@@ -55,9 +62,12 @@ pub async fn get_product(
 
 /// POST /api/products - Create new product
 pub async fn create_product(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<CreateProductRequest>,
 ) -> Result<Json<ProductResponse>, ApiError> {
+    check_permission(&claims, "products:create")?;
+
     // Validate tax rate
     if payload.tax_rate < 0 || payload.tax_rate > 100 {
         return Err(ApiError::BadRequest(
@@ -87,7 +97,8 @@ pub async fn create_product(
         category_id: payload.category_id,
         sub_category: payload.sub_category.as_deref(),
         product_id: payload.product_id,
-        barcode: &payload.barcode,
+        barcode: payload.barcode.as_deref(),
+        base_unit: &payload.base_unit,
     };
 
     let product = ProductRepository::create(&pool, args).await?;
@@ -97,16 +108,23 @@ pub async fn create_product(
 
 /// POST /api/products/bulk - Create products in bulk
 pub async fn create_products_bulk(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<BulkCreateProductRequest>,
 ) -> Result<Json<Vec<ProductResponse>>, ApiError> {
+    check_permission(&claims, "products:create")?;
+
     if payload.items.is_empty() {
         return Ok(Json(vec![]));
     }
 
     // Collect all SKUs and barcodes for batch validation
     let skus: Vec<String> = payload.items.iter().map(|i| i.sku.clone()).collect();
-    let barcodes: Vec<String> = payload.items.iter().map(|i| i.barcode.clone()).collect();
+    let barcodes: Vec<String> = payload
+        .items
+        .iter()
+        .filter_map(|i| i.barcode.clone())
+        .collect();
 
     // Batch check for existing SKUs (optimized: 1 query instead of N queries)
     let existing_skus = ProductRepository::find_by_skus(&pool, &skus).await?;
@@ -119,14 +137,18 @@ pub async fn create_products_bulk(
     }
 
     // Batch check for existing barcodes (optimized: 1 query instead of N queries)
-    let existing_barcodes = ProductRepository::find_by_barcodes(&pool, &barcodes).await?;
-    if !existing_barcodes.is_empty() {
-        let duplicate_barcodes: Vec<String> =
-            existing_barcodes.iter().map(|p| p.barcode.clone()).collect();
-        return Err(ApiError::Conflict(format!(
-            "The following barcodes already exist: {}",
-            duplicate_barcodes.join(", ")
-        )));
+    if !barcodes.is_empty() {
+        let existing_barcodes = ProductRepository::find_by_barcodes(&pool, &barcodes).await?;
+        if !existing_barcodes.is_empty() {
+            let duplicate_barcodes: Vec<String> = existing_barcodes
+                .iter()
+                .filter_map(|p| p.barcode.clone())
+                .collect();
+            return Err(ApiError::Conflict(format!(
+                "The following barcodes already exist: {}",
+                duplicate_barcodes.join(", ")
+            )));
+        }
     }
 
     // Validate and prepare args
@@ -152,7 +174,8 @@ pub async fn create_products_bulk(
             category_id: item.category_id,
             sub_category: item.sub_category.as_deref(),
             product_id: item.product_id,
-            barcode: &item.barcode,
+            barcode: item.barcode.as_deref(),
+            base_unit: &item.base_unit,
         });
     }
 
@@ -165,10 +188,13 @@ pub async fn create_products_bulk(
 
 /// PUT /api/products/:id - Update product (partial update)
 pub async fn update_product(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
     Json(payload): Json<UpdateProductRequest>,
 ) -> Result<Json<ProductResponse>, ApiError> {
+    check_permission(&claims, "products:update")?;
+
     // Validate tax rate if provided
     if let Some(tax_rate) = payload.tax_rate {
         if !(0..=100).contains(&tax_rate) {
@@ -188,6 +214,7 @@ pub async fn update_product(
         sub_category: payload.sub_category.as_deref(),
         product_id: payload.product_id,
         barcode: payload.barcode.as_deref(),
+        base_unit: payload.base_unit.as_deref(),
     };
 
     // Update product using COALESCE in repository
@@ -203,18 +230,24 @@ pub async fn update_product(
 
 /// DELETE /api/products/:id - Delete product (soft delete)
 pub async fn delete_product(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "products:delete")?;
+
     ProductRepository::delete(&pool, id).await?;
     Ok(Json(()))
 }
 
 /// DELETE /api/products - Bulk delete products (soft delete)
 pub async fn delete_products_bulk(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<DeleteProductsRequest>,
 ) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "products:delete")?;
+
     if payload.ids.is_empty() {
         return Ok(Json(()));
     }

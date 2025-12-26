@@ -374,7 +374,7 @@
 					{/each}
 				</Select.Content>
 			</Select.Root>
-			<Input {placeholder} value={searchQuery} oninput={handleSearch} class="max-w-xs min-w-40" />
+			<Input {placeholder} value={searchQuery} oninput={handleSearch} class="max-w-75 min-w-55" />
 			{@render toolbar?.()}
 		</div>
 		<div class="flex shrink-0 items-center gap-4">

@@ -93,7 +93,7 @@ pub struct Product {
     pub name: String,
     pub sku: String,
     pub product_id: i64,
-    pub barcode: String,
+    pub barcode: Option<String>,  // Changed to Option (barcode moved to product_units)
     pub description: Option<String>,
     pub tax_rate: i32,
     #[sqlx(try_from = "sqlx::types::Decimal")]
@@ -101,6 +101,7 @@ pub struct Product {
     pub stock_quantity: i32,
     pub category_id: i64,
     pub sub_category: Option<String>,
+    pub base_unit: String,  // New: base unit (e.g., "个", "kg")
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -116,7 +117,7 @@ pub struct ProductWithRelations {
     pub name: String,
     pub sku: String,
     pub product_id: i64,
-    pub barcode: String,
+    pub barcode: Option<String>,
     pub description: Option<String>,
     pub tax_rate: i32,
     #[sqlx(try_from = "sqlx::types::Decimal")]
@@ -124,12 +125,66 @@ pub struct ProductWithRelations {
     pub stock_quantity: i32,
     pub category_id: i64,
     pub sub_category: Option<String>,
+    pub base_unit: String,
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     // Related fields
     pub supplier_name: String,
     pub category_name: String,
+}
+
+/// Product unit model
+/// Represents different packaging units and their conversion factors
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct ProductUnit {
+    pub id: i64,
+    pub product_id: i64,
+    pub unit_name: String,
+    pub barcode: Option<String>,
+    #[sqlx(try_from = "sqlx::types::Decimal")]
+    pub conversion_factor: rust_decimal::Decimal,
+    pub level: i32,
+    pub description: Option<String>,
+    #[sqlx(try_from = "sqlx::types::Decimal")]
+    pub price_multiplier: rust_decimal::Decimal,
+    pub is_purchasable: bool,
+    pub is_salable: bool,
+    pub is_default: bool,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Tag model - predefined tags for product units
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct Tag {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Product unit tag association (many-to-many junction)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct ProductUnitTag {
+    pub product_unit_id: i64,
+    pub tag_id: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Tag with usage count
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct TagWithUsage {
+    pub id: i64,
+    pub name: String,
+    pub color: String,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub usage_count: i64,
 }
 
 /// Inventory record model

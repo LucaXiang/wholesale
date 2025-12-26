@@ -1,18 +1,23 @@
 use crate::api::error::ApiError;
+use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::{CategoryCreateArgs, CategoryRepository, CategoryUpdateArgs};
 use crate::dto::categories::{CategoryResponse, CreateCategoryRequest, UpdateCategoryRequest};
+use crate::dto::Claims;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    Json,
+    Extension, Json,
 };
 use sqlx::PgPool;
 
 /// POST /api/categories - Create new category
 pub async fn create_category(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(req): Json<CreateCategoryRequest>,
 ) -> Result<(StatusCode, Json<CategoryResponse>), ApiError> {
+    check_permission(&claims, "categories:create")?;
+
     // Validation
     if req.name.trim().is_empty() {
         return Err(ApiError::ValidationError(
@@ -35,8 +40,11 @@ pub async fn create_category(
 
 /// GET /api/categories - List all active categories
 pub async fn list_categories(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
 ) -> Result<Json<Vec<CategoryResponse>>, ApiError> {
+    check_permission(&claims, "categories:read")?;
+
     let categories = CategoryRepository::find_all(&pool).await?;
     let response = categories.into_iter().map(Into::into).collect();
     Ok(Json(response))
@@ -44,9 +52,12 @@ pub async fn list_categories(
 
 /// GET /api/categories/:id - Get category by ID
 pub async fn get_category(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<CategoryResponse>, ApiError> {
+    check_permission(&claims, "categories:read")?;
+
     let category = CategoryRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound(format!("Category {} not found", id)))?;
@@ -56,10 +67,13 @@ pub async fn get_category(
 
 /// PUT /api/categories/:id - Update category
 pub async fn update_category(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
     Json(req): Json<UpdateCategoryRequest>,
 ) -> Result<Json<CategoryResponse>, ApiError> {
+    check_permission(&claims, "categories:update")?;
+
     // Validation
     if let Some(name) = &req.name {
         if name.trim().is_empty() {
@@ -92,9 +106,12 @@ pub async fn update_category(
 
 /// DELETE /api/categories/:id - Delete category (soft delete)
 pub async fn delete_category(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
+    check_permission(&claims, "categories:delete")?;
+
     CategoryRepository::delete(&pool, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

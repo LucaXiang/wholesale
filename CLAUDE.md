@@ -232,28 +232,125 @@ Cargo.toml (workspace root)
 
 ### RBAC Permission System
 
-**Backend (Framework)**:
-- Generic permission system - stores arbitrary permission strings
-- `permissions` JSONB field in users table
-- JWT claims include `permissions: Vec<String>`
-- No hardcoded business permissions in backend
+#### Permission Format Standard
 
-**Frontend (Application Layer)**:
-- Defines business permissions in `src/lib/navigation/app-nav.ts`:
-  - `AppNavKey`: "dashboard" | "inventory" | "orders" | "customers" | "settings"
-  - `allAppNavKeys`: Array of all permissions
-- Route guards in `src/routes/_module.svelte`:
-  - Maps routes to required permissions via `getRequiredPermission()`
-  - Redirects to login if not authenticated
-  - Shows toast and redirects if user lacks permission
-- Menu filtering in `src/lib/components/app-sidebar/nav-main.svelte`:
-  - Filters navigation items based on `auth.permissions`
+The application uses a **unified permission format** across frontend and backend:
 
-**Permission Flow**:
-1. Backend stores permissions as generic strings (e.g., `["*"]`, `["dashboard", "orders"]`)
-2. Login API returns user with permissions array
-3. Frontend stores permissions in auth store
-4. Frontend interprets permissions for routing and UI
+- **Format**: `resource:action` (e.g., `categories:read`, `products:create`)
+- **Superuser**: `*` grants all permissions
+- **Wildcard**: `resource:*` grants all actions on a resource (e.g., `categories:*`)
+
+**Standard Actions**:
+- `read` - View/list resources (GET requests)
+- `create` - Create new resources (POST requests)
+- `update` - Modify existing resources (PUT/PATCH requests)
+- `delete` - Remove resources (DELETE requests)
+
+**Examples**:
+- `["*"]` - Admin with all permissions
+- `["categories:read", "products:read"]` - Read-only access to categories and products
+- `["categories:*", "products:read"]` - Full access to categories, read-only for products
+- `["inventory:*"]` - Full access to inventory management
+
+#### Permission Checking Logic
+
+Both frontend and backend use **identical three-tier checking**:
+
+1. **Superuser (`*`)**: If user has `*` permission, returns `true`
+2. **Exact Match**: If user has exact permission (e.g., `products:read`), returns `true`
+3. **Resource Wildcard**: If required is `products:read` and user has `products:*`, returns `true`
+
+**Backend Implementation** (`api-server/src/dto/auth.rs`):
+```rust
+impl Claims {
+    pub fn has_permission(&self, required: &str) -> bool {
+        // 1. Superuser check
+        if self.permissions.contains(&"*".to_string()) { return true; }
+        // 2. Exact match
+        if self.permissions.contains(&required.to_string()) { return true; }
+        // 3. Wildcard match
+        let resource = required.split(':').next().unwrap();
+        if self.permissions.contains(&format!("{}:*", resource)) { return true; }
+        false
+    }
+}
+```
+
+**Frontend Implementation** (`src/lib/auth/auth.ts`):
+```typescript
+export function hasPermission(required: string, userPermissions: Permission[]): boolean {
+    if (userPermissions.includes("*")) return true;
+    if (userPermissions.includes(required)) return true;
+    const resource = required.split(":")[0];
+    return userPermissions.includes(`${resource}:*`);
+}
+```
+
+#### Backend Permission Enforcement
+
+**Route Protection** (`api-server/src/api/routes/`):
+- All API handlers extract `Extension(claims): Extension<Claims>` from request
+- Call `check_permission(&claims, "resource:action")?` at handler start
+- Returns `403 Forbidden` with specific permission error if check fails
+
+**Example** (from `categories.rs`):
+```rust
+pub async fn list_categories(
+    Extension(claims): Extension<Claims>,
+    State(pool): State<PgPool>,
+) -> Result<Json<Vec<CategoryResponse>>, ApiError> {
+    check_permission(&claims, "categories:read")?;
+    // ... handler logic
+}
+```
+
+**Permission Mappings**:
+- Categories: `categories:read`, `categories:create`, `categories:update`, `categories:delete`
+- Products: `products:read`, `products:create`, `products:update`, `products:delete`
+- Suppliers: `suppliers:read`, `suppliers:create`, `suppliers:update`, `suppliers:delete`
+- Customers: `customers:read`, `customers:create`, `customers:update`, `customers:delete`
+- Inventory: `inventory:read`, `inventory:create`, `inventory:update`, `inventory:delete`
+- Users: Admin-only (`*` permission required)
+
+#### Frontend Permission Enforcement
+
+**Route Guards** (`src/routes/app/+layout.ts`):
+- Check `resource:read` permission for route access
+- Example: `/app/categories` requires `categories:read`
+- Redirects to default page if permission check fails
+
+**Menu Filtering** (`src/lib/components/app-sidebar/nav-main.svelte`):
+- Filters navigation items based on `resource:read` permission
+- Uses unified `hasPermission()` function
+- Only shows menu items user can access
+
+**Permission Storage**:
+- Stored in auth store (`src/lib/auth/auth.ts`)
+- Persisted to localStorage as JSON array
+- Cross-tab synchronized via storage events
+
+#### Adding New Permissions
+
+When adding a new resource (e.g., "orders"):
+
+1. **Backend**: Add permission checks to route handlers
+   ```rust
+   check_permission(&claims, "orders:read")?;
+   ```
+
+2. **Frontend**: Add to `AppNavKey` type in `src/lib/navigation/app-nav.ts`
+   ```typescript
+   export type AppNavKey = "..." | "orders";
+   ```
+
+3. **Database**: Update user permissions
+   ```sql
+   UPDATE users SET permissions = '["orders:read", "orders:create"]' WHERE id = X;
+   ```
+
+4. **Routes**: Route guard automatically checks `orders:read` for `/app/orders`
+
+5. **Menu**: Menu item automatically shown if user has `orders:read` permission
 
 ### Configuration Notes
 

@@ -4,16 +4,19 @@
   import NavMain from "./nav-main.svelte";
   import NavUser from "./nav-user.svelte";
   import { type ComponentProps } from "svelte";
+  import { auth } from "$lib/auth/auth";
 
   let { ...restProps }: ComponentProps<typeof Sidebar.Sidebar> = $props();
 
-  const data = {
-    user: {
-      name: "管理员",
-      email: "admin@crab-wholesale.com",
-      avatar: "https://github.com/shadcn.png",
-    }
-  }
+  const user = $derived($auth.user ? {
+    name: $auth.user.username,
+    username: $auth.user.username, // Using username as email/handle for now
+    avatar: "https://github.com/shadcn.png", // Default avatar
+  } : {
+    name: "Guest",
+    username: "guest",
+    avatar: "https://github.com/shadcn.png",
+  });
 </script>
 
 <Sidebar.Sidebar collapsible="icon" {...restProps}>
@@ -24,7 +27,7 @@
     <NavMain />
   </Sidebar.SidebarContent>
   <Sidebar.SidebarFooter>
-    <NavUser user={data.user} />
+    <NavUser user={user} />
   </Sidebar.SidebarFooter>
   <Sidebar.SidebarRail />
 </Sidebar.Sidebar>

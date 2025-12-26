@@ -35,7 +35,39 @@ pub struct Claims {
 
 impl Claims {
     /// Check if user has a specific permission
-    pub fn has_permission(&self, permission: &str) -> bool {
-        self.permissions.contains(&"*".to_string()) || self.permissions.contains(&permission.to_string())
+    ///
+    /// Supports three types of checks:
+    /// 1. Superuser (`*`): If user has `*` permission, returns true
+    /// 2. Exact match: If user has exact permission (e.g., `products:read`), returns true
+    /// 3. Resource wildcard (`resource:*`): If required is `products:read` and user has `products:*`, returns true
+    pub fn has_permission(&self, required: &str) -> bool {
+        // 1. Superuser check
+        if self.permissions.contains(&"*".to_string()) {
+            return true;
+        }
+
+        // 2. Exact match
+        if self.permissions.contains(&required.to_string()) {
+            return true;
+        }
+
+        // 3. Resource wildcard check
+        // If required is "products:read" or just "products", check if user has "products:*"
+        if let Some(colon_pos) = required.find(':') {
+            // Required format: "resource:action" -> check for "resource:*"
+            let resource = &required[..colon_pos];
+            let resource_wildcard = format!("{}:*", resource);
+            if self.permissions.contains(&resource_wildcard) {
+                return true;
+            }
+        } else {
+            // Required format: "resource" -> check for "resource:*"
+            let resource_wildcard = format!("{}:*", required);
+            if self.permissions.contains(&resource_wildcard) {
+                return true;
+            }
+        }
+
+        false
     }
 }

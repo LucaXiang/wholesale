@@ -28,6 +28,23 @@ pub struct UpdateCustomerRequest {
     pub country: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct CustomerListRequest {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+    pub search: Option<String>,
+    pub search_key: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PaginatedCustomerResponse {
+    pub items: Vec<CustomerResponse>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+    pub total_pages: i64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct CustomerResponse {
     pub id: i64,

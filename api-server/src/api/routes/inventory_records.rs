@@ -1,21 +1,25 @@
 use crate::api::error::ApiError;
+use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::inventory_records::{
     InventoryRecordCreateArgs, InventoryRecordUpdateArgs,
 };
 use crate::db::repositories::{InventoryRecordRepository, ProductRepository};
 use crate::dto::{
-    CreateInventoryRecordRequest, InventoryRecordResponse, UpdateInventoryRecordRequest,
+    Claims, CreateInventoryRecordRequest, InventoryRecordResponse, UpdateInventoryRecordRequest,
 };
 use axum::{
     extract::{Path, State},
-    Json,
+    Extension, Json,
 };
 use sqlx::PgPool;
 
 /// GET /api/inventory-records - Get all inventory records
 pub async fn list_inventory_records(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
 ) -> Result<Json<Vec<InventoryRecordResponse>>, ApiError> {
+    check_permission(&claims, "inventory:read")?;
+
     let records = InventoryRecordRepository::find_all(&pool).await?;
     let responses: Vec<InventoryRecordResponse> = records.into_iter().map(Into::into).collect();
     Ok(Json(responses))
@@ -23,9 +27,12 @@ pub async fn list_inventory_records(
 
 /// GET /api/inventory-records/:id - Get inventory record by ID
 pub async fn get_inventory_record(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<InventoryRecordResponse>, ApiError> {
+    check_permission(&claims, "inventory:read")?;
+
     let record = InventoryRecordRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound(format!(
@@ -37,9 +44,12 @@ pub async fn get_inventory_record(
 
 /// GET /api/inventory-records/product/:product_id - Get inventory records by product ID
 pub async fn get_inventory_records_by_product(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(product_id): Path<i64>,
 ) -> Result<Json<Vec<InventoryRecordResponse>>, ApiError> {
+    check_permission(&claims, "inventory:read")?;
+
     let records = InventoryRecordRepository::find_by_product_id(&pool, product_id).await?;
     let responses: Vec<InventoryRecordResponse> = records.into_iter().map(Into::into).collect();
     Ok(Json(responses))
@@ -47,9 +57,12 @@ pub async fn get_inventory_records_by_product(
 
 /// POST /api/inventory-records - Create new inventory record
 pub async fn create_inventory_record(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Json(payload): Json<CreateInventoryRecordRequest>,
 ) -> Result<Json<InventoryRecordResponse>, ApiError> {
+    check_permission(&claims, "inventory:create")?;
+
     // Validate record type
     if payload.record_type != "IN" && payload.record_type != "OUT" {
         return Err(ApiError::BadRequest(
@@ -104,10 +117,13 @@ pub async fn create_inventory_record(
 
 /// PUT /api/inventory-records/:id - Update inventory record (partial update)
 pub async fn update_inventory_record(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
     Json(payload): Json<UpdateInventoryRecordRequest>,
 ) -> Result<Json<InventoryRecordResponse>, ApiError> {
+    check_permission(&claims, "inventory:update")?;
+
     // Get the existing record (needed for stock calculation)
     let existing = InventoryRecordRepository::find_by_id(&pool, id)
         .await?
@@ -177,9 +193,12 @@ pub async fn update_inventory_record(
 
 /// DELETE /api/inventory-records/:id - Delete inventory record
 pub async fn delete_inventory_record(
+    Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
     Path(id): Path<i64>,
 ) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "inventory:delete")?;
+
     // Get the record to reverse stock changes
     let record = InventoryRecordRepository::find_by_id(&pool, id)
         .await?

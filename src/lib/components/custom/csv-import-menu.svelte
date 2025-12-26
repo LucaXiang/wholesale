@@ -11,11 +11,13 @@
         templateData, 
         fileName = "template", 
         onImport,
+        onExportAll,
         trigger
     } = $props<{
         templateData: any[];
         fileName?: string;
         onImport: (data: any[]) => void;
+        onExportAll?: () => void;
         trigger?: Snippet;
     }>();
 
@@ -95,5 +97,12 @@
             <Upload class="mr-2 h-4 w-4" />
             导入数据
         </DropdownMenu.Item>
+        {#if onExportAll}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onclick={onExportAll} class="cursor-pointer">
+                <FileDown class="mr-2 h-4 w-4" />
+                导出所有
+            </DropdownMenu.Item>
+        {/if}
     </DropdownMenu.Content>
 </DropdownMenu.Root>

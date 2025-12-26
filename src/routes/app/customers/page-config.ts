@@ -5,6 +5,8 @@ import {
     createCustomerApi,
     updateCustomerApi,
     deleteCustomerApi,
+    createCustomersBulkApi,
+    deleteCustomersBulkApi,
     type Customer,
     type CreateCustomerRequest,
 } from "$lib/api/client";
@@ -19,34 +21,12 @@ export const customersConfig: CrudPageConfig<Customer, CreateCustomerRequest> = 
     description: "管理所有的客户信息",
 
     apis: {
-        list: async (params) => {
-            // Current API returns all customers, do client-side pagination
-            const allCustomers = await getCustomersApi();
-
-            // Client-side filtering
-            let filtered = allCustomers;
-            if (params.search) {
-                const q = params.search.toLowerCase();
-                filtered = allCustomers.filter(
-                    (c) =>
-                        c.name.toLowerCase().includes(q) ||
-                        (c.contact_person && c.contact_person.toLowerCase().includes(q)) ||
-                        (c.phone && c.phone.toLowerCase().includes(q)) ||
-                        (c.email && c.email.toLowerCase().includes(q))
-                );
-            }
-
-            // Client-side pagination
-            const total = filtered.length;
-            const start = (params.page - 1) * params.pageSize;
-            const end = start + params.pageSize;
-            const items = filtered.slice(start, end);
-
-            return { items, total };
-        },
+        list: getCustomersApi,
         create: createCustomerApi,
         update: updateCustomerApi,
         delete: deleteCustomerApi,
+        createBulk: createCustomersBulkApi,
+        deleteBulk: (ids) => deleteCustomersBulkApi(ids.map(Number)),
     },
 
     columns: [

@@ -8,8 +8,17 @@ import { z } from 'zod';
 
 /**
  * Decimal type from Rust backend (serialized as string "99.99")
+ * Allows up to 2 decimal places
  */
 export const DecimalSchema = z.string().regex(/^\d+(\.\d{1,2})?$/, {
+	message: 'Invalid decimal format',
+});
+
+/**
+ * Extended Decimal type for values with more precision (up to 4 decimal places)
+ * Used for conversion factors and multipliers
+ */
+export const ExtendedDecimalSchema = z.string().regex(/^\d+(\.\d{1,4})?$/, {
 	message: 'Invalid decimal format',
 });
 
@@ -26,7 +35,7 @@ export function createPaginatedSchema<T extends z.ZodTypeAny>(itemSchema: T) {
 		items: z.array(itemSchema),
 		total: z.number().int().nonnegative(),
 		page: z.number().int().positive(),
-		page_size: z.number().int().positive(),
+		page_size: z.number().int().nonnegative(),
 		total_pages: z.number().int().nonnegative(),
 	});
 }
@@ -64,6 +73,7 @@ export const ProductSchema = z.object({
 	price: DecimalSchema,
 	stock_quantity: z.number().int().nonnegative(),
 	sub_category: z.string().max(100).nullable().optional(),
+	base_unit: z.string().min(1).max(20),
 	is_active: z.boolean(),
 	created_at: DateTimeSchema,
 	updated_at: DateTimeSchema,
@@ -83,6 +93,7 @@ export const CreateProductRequestSchema = z.object({
 	price: z.number().nonnegative(), // Frontend sends number, backend converts to Decimal
 	stock_quantity: z.number().int().nonnegative(),
 	sub_category: z.string().max(100).optional(),
+	base_unit: z.string().min(1).max(20),
 });
 
 export type CreateProductRequest = z.infer<typeof CreateProductRequestSchema>;
@@ -99,6 +110,7 @@ export const UpdateProductRequestSchema = z.object({
 	price: z.number().nonnegative().optional(),
 	stock_quantity: z.number().int().nonnegative().optional(),
 	sub_category: z.string().max(100).optional(),
+	base_unit: z.string().min(1).max(20).optional(),
 });
 
 export type UpdateProductRequest = z.infer<typeof UpdateProductRequestSchema>;
@@ -120,6 +132,57 @@ export const PaginatedProductWithRelationsSchema = createPaginatedSchema(
 export type PaginatedProductWithRelationsResponse = z.infer<
 	typeof PaginatedProductWithRelationsSchema
 >;
+
+// ===== Product Unit Schemas =====
+
+export const ProductUnitSchema = z.object({
+	id: z.number().int().positive(),
+	product_id: z.number().int().positive(),
+	unit_name: z.string().min(1).max(20),
+	barcode: z.string().max(100).nullable().optional(),
+	conversion_factor: ExtendedDecimalSchema,
+	level: z.number().int().nonnegative(),
+	description: z.string().max(100).nullable().optional(),
+	price_multiplier: ExtendedDecimalSchema,
+	is_purchasable: z.boolean(),
+	is_salable: z.boolean(),
+	is_default: z.boolean(),
+	is_active: z.boolean(),
+	created_at: z.string(),
+	updated_at: z.string(),
+});
+
+export type ProductUnit = z.infer<typeof ProductUnitSchema>;
+
+export const CreateProductUnitRequestSchema = z.object({
+	product_id: z.number().int().positive(),
+	unit_name: z.string().min(1).max(20),
+	barcode: z.string().max(100).optional(),
+	conversion_factor: z.number().positive(),
+	level: z.number().int().nonnegative(),
+	description: z.string().max(100).optional(),
+	price_multiplier: z.number().positive().optional(),
+	is_purchasable: z.boolean().optional(),
+	is_salable: z.boolean().optional(),
+	is_default: z.boolean().optional(),
+});
+
+export type CreateProductUnitRequest = z.infer<typeof CreateProductUnitRequestSchema>;
+
+export const UpdateProductUnitRequestSchema = z.object({
+	unit_name: z.string().min(1).max(20).optional(),
+	barcode: z.string().max(100).optional(),
+	conversion_factor: z.number().positive().optional(),
+	level: z.number().int().nonnegative().optional(),
+	description: z.string().max(100).optional(),
+	price_multiplier: z.number().positive().optional(),
+	is_purchasable: z.boolean().optional(),
+	is_salable: z.boolean().optional(),
+	is_default: z.boolean().optional(),
+	is_active: z.boolean().optional(),
+});
+
+export type UpdateProductUnitRequest = z.infer<typeof UpdateProductUnitRequestSchema>;
 
 // ===== Supplier Schemas =====
 
@@ -204,6 +267,9 @@ export const UpdateCustomerRequestSchema = CreateCustomerRequestSchema.partial()
 });
 export type UpdateCustomerRequest = z.infer<typeof UpdateCustomerRequestSchema>;
 
+export const PaginatedCustomerSchema = createPaginatedSchema(CustomerSchema);
+export type PaginatedCustomerResponse = z.infer<typeof PaginatedCustomerSchema>;
+
 // ===== Category Schemas =====
 
 export const CategorySchema = z.object({
@@ -271,3 +337,33 @@ export type UpdateInventoryRecordRequest = z.infer<typeof UpdateInventoryRecordR
 
 export const PaginatedResponseSchema = <T extends z.ZodTypeAny>(itemSchema: T) =>
 	createPaginatedSchema(itemSchema);
+
+// ===== User Schemas =====
+
+export const UserSchema = z.object({
+	id: z.number().int().positive(),
+	username: z.string().min(1),
+	permissions: z.array(z.string()),
+	created_at: DateTimeSchema,
+	updated_at: DateTimeSchema,
+});
+
+export type User = z.infer<typeof UserSchema>;
+
+export const CreateUserRequestSchema = z.object({
+	username: z.string().min(1).max(100),
+	password: z.string().min(6),
+	permissions: z.array(z.string()).optional(),
+});
+
+export type CreateUserRequest = z.infer<typeof CreateUserRequestSchema>;
+
+export const UpdateUserRequestSchema = z.object({
+	password: z.string().min(6).optional(),
+	permissions: z.array(z.string()).optional(),
+});
+
+export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;
+
+export const PaginatedUserSchema = createPaginatedSchema(UserSchema);
+export type PaginatedUserResponse = z.infer<typeof PaginatedUserSchema>;

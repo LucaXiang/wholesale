@@ -1,10 +1,10 @@
 <script lang="ts">
 	import * as Sidebar from "$lib/components/ui/sidebar";
-	import { auth } from "$lib/auth/auth";
+	import { auth, hasPermission } from "$lib/auth/auth";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/stores";
 	import { appNavItems, type AppNavKey, type Permission } from "$lib/navigation/app-nav";
-	import { LayoutDashboard, Package, ShoppingCart, Users, Settings, Tag, Truck, FolderTree } from "@lucide/svelte";
+	import { LayoutDashboard, Package, ShoppingCart, Users, Settings, Tag, Truck, FolderTree, UserCog, Scan } from "@lucide/svelte";
 
 	const iconByKey = {
 		dashboard: LayoutDashboard,
@@ -14,6 +14,8 @@
 		suppliers: Truck,
 		orders: ShoppingCart,
 		customers: Users,
+		"barcode-test": Scan,
+		users: UserCog,
 		settings: Settings,
 	} satisfies Record<AppNavKey, typeof LayoutDashboard>;
 
@@ -25,7 +27,12 @@
 	let permissions = $state<Permission[]>([]);
 	$effect(() => auth.subscribe((state) => (permissions = state.permissions)));
 
-	const items = $derived(allItems.filter((item) => permissions.includes("*") || permissions.includes(item.key)));
+	const items = $derived(allItems.filter((item) => {
+		// 菜单项需要对应资源的读权限
+		// 例如：categories 菜单需要 categories:read 权限
+		const requiredPermission = `${item.key}:read`;
+		return hasPermission(requiredPermission, permissions);
+	}));
 
 	const currentUrl = $derived($page.url.pathname);
 </script>

@@ -1,6 +1,6 @@
 <script lang="ts" generics="TEntity extends { id: number }, TCreateRequest">
-	import { onMount, untrack } from "svelte";
-	import { page } from "$app/stores";
+	import { untrack } from "svelte";
+	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
 	import * as Card from "$lib/components/ui/card";
 	import { Button } from "$lib/components/ui/button";
@@ -36,7 +36,7 @@
 	}>();
 
 	// Initialize Table State
-	const tableState = new TableState<TEntity>({
+	let tableState = $derived(new TableState<TEntity>({
 		pageKey: config.pageKey,
 		syncUrl: true,
 		fetcher: async (params) => {
@@ -51,21 +51,22 @@
 				total: res.total,
 			};
 		},
-	});
+	}));
 
 	// Initialize Table Operations (only if CSV is configured)
-	const tableOps = config.csvFields
+	let tableOps = $derived(config.csvFields
 		? new TableOperations<TEntity, TCreateRequest>({
 				state: tableState,
 				csvFields: config.csvFields,
 				exportName: config.exportName || `${config.title}导出`,
 				apis: {
+					list: config.apis.list,
 					createBulk: config.apis.createBulk,
 					deleteBulk: config.apis.deleteBulk,
 				},
 				templateData: config.templateData || [],
 		  })
-		: null;
+		: null);
 
 	// Create/Edit Dialog State
 	let isDialogOpen = $state(false);
@@ -78,7 +79,7 @@
 	let isDeleting = $state(false);
 
 	// Augment columns with checkbox
-	const augmentedColumns = [
+	let augmentedColumns = $derived([
 		{
 			key: "id",
 			title: "",
@@ -90,7 +91,7 @@
 			sticky: "left" as const,
 		},
 		...config.columns,
-	];
+	]);
 
 	// Prepare display data with action handlers
 	let displayData = $derived(
@@ -99,6 +100,7 @@
 			onEdit: () => openEditDialog(item),
 			onDelete: () => openDeleteDialog(item),
 			onView: config.onView ? () => config.onView!(item) : undefined,
+			onManageUnits: config.onManageUnits ? () => config.onManageUnits!(item) : undefined,
 		})),
 	);
 
@@ -156,14 +158,18 @@
 		}
 	}
 
-	// Lifecycle
-	onMount(() => {
-		tableState.load();
+	$effect(() => {
+		// Track tableState changes (e.g. config change)
+		tableState;
+		// Initial load without tracking load() internals
+		untrack(() => {
+			tableState.load();
+		});
 	});
 
 	// Sync dialog state to URL
 	$effect(() => {
-		const currentAction = untrack(() => $page.url.searchParams.get("action"));
+		const currentAction = untrack(() => page.url.searchParams.get("action"));
 		const shouldHaveAction = isDialogOpen;
 		const hasAction = currentAction === "create";
 
@@ -242,6 +248,7 @@
 				<CsvImportMenu
 					templateData={tableOps.templateData}
 					onImport={(data) => tableOps.handleImport(data)}
+					onExportAll={() => tableOps.handleExportAll()}
 				/>
 			{/if}
 		</div>

@@ -46,6 +46,29 @@ pub async fn require_admin(
     }
 }
 
+/// Helper function to check permission in handlers
+///
+/// # Example
+/// ```rust
+/// pub async fn list_categories(
+///     Extension(claims): Extension<Claims>,
+///     State(pool): State<PgPool>,
+/// ) -> Result<Json<Vec<CategoryResponse>>, ApiError> {
+///     check_permission(&claims, "categories:read")?;
+///     // ... handler logic
+/// }
+/// ```
+pub fn check_permission(claims: &Claims, required: &str) -> Result<(), ApiError> {
+    if claims.has_permission(required) {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(format!(
+            "Requires permission: {}",
+            required
+        )))
+    }
+}
+
 /// Extract claims from request extensions
 pub fn extract_claims(req: &Request) -> Result<Claims, ApiError> {
     req.extensions()

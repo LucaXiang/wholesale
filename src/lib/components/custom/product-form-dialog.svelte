@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { type CreateProductRequest, type Product, type Supplier, getSuppliersApi, getCategoriesApi } from "$lib/api/client";
+	import { type CreateProductRequest, type Product, type ProductWithRelations, type Supplier, getSuppliersApi, getCategoriesApi } from "$lib/api/client";
 	import { z } from "zod";
     import { generateEAN13 } from "$lib/utils/barcode";
     import GenericFormDialog from "./generic-form-dialog.svelte";
@@ -19,7 +19,7 @@
         onSubmit
     } = $props<{
         open: boolean;
-        initialData: Product | null;
+        initialData: Product | ProductWithRelations | null;
         isLoading?: boolean;
         onSubmit: (data: CreateProductRequest) => Promise<void>;
     }>();
@@ -29,9 +29,9 @@
     let formDataWithExtra = $derived(initialData ? {
         ...initialData,
         supplier_id: initialData.supplier_id,
-        supplier_name: '',  // Will be resolved by the modal picker
+        supplier_name: (initialData as any).supplier_name || '',
         category_id: initialData.category_id,
-        category_name: '',  // Will be resolved by the modal picker
+        category_name: (initialData as any).category_name || '',
         sub_category: initialData.sub_category || ''
     } : null);
 
@@ -92,7 +92,8 @@
             stock_quantity: 0,
             category_id: 0,
             category_name: "",
-            sub_category: ""
+            sub_category: "",
+            base_unit: "个"
         },
         schema: z.object({
             name: z.string().min(1, "名称不能为空").max(255, "名称过长"),
@@ -105,6 +106,7 @@
             category_id: z.number().min(1, "请选择分类"),
             category_name: z.string().optional(),
             sub_category: z.string().optional(),
+            base_unit: z.string().min(1, "基本单位不能为空").max(20, "基本单位过长"),
             price: z.coerce.number().min(0, "价格不能为负数"),
             tax_rate: z.coerce.number().min(0, "税率不能为负数").max(100, "税率不能超过100%"),
             stock_quantity: z.coerce.number().int("库存必须为整数").min(0, "库存不能为负数"),
@@ -176,6 +178,7 @@
                 id: "pricing",
                 label: "价格与库存",
                 fields: [
+                    { name: "base_unit", label: "基本单位", required: true, placeholder: "个", description: "基本计量单位（如：个、kg、米）" },
                     { name: "price", label: "价格", type: "number", required: true, placeholder: "0.00" },
                     { name: "tax_rate", label: "税率(%)", type: "number", required: true, placeholder: "0.00" },
                     { name: "stock_quantity", label: "库存", type: "number", required: true, placeholder: "0", className: "col-span-2", description: initialData ? "修改此处不会影响实际库存变动记录，仅用于修正数据" : "初始库存数量" }

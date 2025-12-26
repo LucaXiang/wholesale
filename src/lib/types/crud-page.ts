@@ -60,6 +60,7 @@ export interface CrudPageConfig<TEntity extends { id: number }, TCreateRequest> 
 
     // Optional: Custom handlers
     onView?: (item: TEntity) => void;
+    onManageUnits?: (item: TEntity) => void;
 
     // Optional: Custom delete confirmation message
     deleteConfirmMessage?: (item: TEntity) => string;

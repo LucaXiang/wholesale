@@ -227,14 +227,48 @@ API server 提供以下端点：
 
 ## 权限系统
 
-应用使用 RBAC（基于角色的访问控制）权限系统：
+应用使用**统一的 RBAC 权限系统**，前后端完全一致：
 
-- 后端：通用权限框架，存储任意权限字符串数组
-- 前端：定义业务权限（dashboard, inventory, orders, customers, settings）
-- 路由守卫：根据用户权限控制页面访问
-- 菜单过滤：根据权限动态显示导航菜单
+### 权限格式标准
 
-权限映射在 `src/lib/navigation/app-nav.ts` 和 `src/routes/_module.svelte` 中定义。
+- **格式**: `resource:action` (如 `products:read`, `categories:create`)
+- **通配符**: `resource:*` 表示该资源的所有操作 (如 `products:*`)
+- **超级管理员**: `*` 拥有所有权限
+
+### 权限检查机制
+
+支持**三层检查**：
+1. **超级管理员** (`*`) - 拥有所有权限
+2. **精确匹配** - `products:read` 精确匹配 `products:read`
+3. **资源通配符** - `products:*` 可以匹配 `products:read`, `products:create` 等
+
+### 后端权限保护
+
+```rust
+// 每个 API 处理器开头检查权限
+check_permission(&claims, "products:read")?;
+```
+
+### 前端权限控制
+
+- **路由守卫**: 自动检查 `resource:read` 权限
+- **菜单过滤**: 根据权限动态显示导航菜单
+- **UI 控制**: 使用 `hasPermission()` 函数控制按钮/功能
+
+### 权限示例
+
+```json
+// 普通用户 - 只读权限
+["products:read", "suppliers:read", "customers:read"]
+
+// 部门管理员 - 部分资源全权限
+["products:*", "categories:*", "suppliers:read"]
+
+// 超级管理员 - 所有权限
+["*"]
+```
+
+详细说明请参考 [CLAUDE.md - 权限系统](CLAUDE.md#rbac-permission-system)。
 
 ## 部署
 
