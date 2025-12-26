@@ -7,7 +7,7 @@ export interface CsvFieldConfig {
     header: string;   // CSV Header (e.g. "供应商名称")
     required?: boolean;
     maxLength?: number;
-    type?: 'string' | 'number'; // Default is 'string'
+    type?: 'string' | 'number' | 'boolean'; // Default is 'string'
     validate?: (value: any) => string | null; // Returns error message or null
 }
 
@@ -43,6 +43,27 @@ export class TableOperations<T = any, CreateReq = any> {
         return map;
     }
 
+    exportCsv = () => {
+        const { state, csvFields, exportName } = this.config;
+        if (state.data.length === 0) {
+            toast.warning("没有数据可导出");
+            return;
+        }
+
+        const data = state.data.map(item => {
+            const row: any = {};
+            csvFields.forEach(f => {
+                row[f.header] = (item as any)[f.key];
+            });
+            return row;
+        });
+
+        const ws = utils.json_to_sheet(data);
+        const wb = utils.book_new();
+        utils.book_append_sheet(wb, ws, "Sheet1");
+        writeFile(wb, `${exportName || 'Export'}_${new Date().toISOString().slice(0, 10)}.csv`);
+    }
+
     async handleImport(rawData: any[]) {
         const { state, csvFields, apis } = this.config;
         
@@ -73,6 +94,14 @@ export class TableOperations<T = any, CreateReq = any> {
                             } else {
                                 item[key] = null;
                             }
+                        } else if (fieldConfig?.type === 'boolean') {
+                             if (strValue.toLowerCase() === 'true' || strValue === '1' || strValue === 'yes' || strValue === '是') {
+                                item[key] = true;
+                             } else if (strValue.toLowerCase() === 'false' || strValue === '0' || strValue === 'no' || strValue === '否') {
+                                item[key] = false;
+                             } else {
+                                item[key] = null;
+                             }
                         } else {
                             item[key] = strValue;
                         }

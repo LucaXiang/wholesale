@@ -77,7 +77,10 @@ pub async fn create_product(
         tax_rate: payload.tax_rate,
         price: payload.price,
         stock_quantity: payload.stock_quantity,
-        category: payload.category.as_deref(),
+        category_id: payload.category_id,
+        sub_category: payload.sub_category.as_deref(),
+        product_id: payload.product_id,
+        barcode: &payload.barcode,
     };
 
     let product = ProductRepository::create(&pool, args).await?;
@@ -120,7 +123,10 @@ pub async fn create_products_bulk(
             tax_rate: item.tax_rate,
             price: item.price,
             stock_quantity: item.stock_quantity,
-            category: item.category.as_deref(),
+            category_id: item.category_id,
+            sub_category: item.sub_category.as_deref(),
+            product_id: item.product_id,
+            barcode: &item.barcode,
         });
     }
 
@@ -141,7 +147,7 @@ pub async fn update_product(
 ) -> Result<Json<ProductResponse>, ApiError> {
     // Validate tax rate if provided
     if let Some(tax_rate) = payload.tax_rate {
-        if tax_rate < 0 || tax_rate > 100 {
+        if !(0..=100).contains(&tax_rate) {
             return Err(ApiError::BadRequest(
                 "Tax rate must be between 0 and 100".to_string(),
             ));
@@ -154,7 +160,10 @@ pub async fn update_product(
         description: payload.description.as_deref(),
         tax_rate: payload.tax_rate,
         price: payload.price,
-        category: payload.category.as_deref(),
+        category_id: payload.category_id,
+        sub_category: payload.sub_category.as_deref(),
+        product_id: payload.product_id,
+        barcode: payload.barcode.as_deref(),
     };
 
     // Update product using COALESCE in repository

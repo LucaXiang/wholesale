@@ -55,6 +55,13 @@ export class TableState<T = any> {
     // Derived
     pageIds = $derived(this.data.map((row: any) => row.id));
     
+    // Add selectedIds alias to be compatible with Set interface used in some components
+    selectedIds = $derived({
+        size: this.selected.length,
+        has: (id: string) => this.selected.includes(id),
+        values: () => this.selected[Symbol.iterator]()
+    });
+
     isAllPageSelected = $derived(
         this.pageIds.length > 0 && this.pageIds.every(id => this.selected.includes(id))
     );

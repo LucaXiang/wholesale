@@ -90,6 +90,15 @@
 		}
 		await onSubmit(result.data);
 	}
+
+    async function handleFieldAction(field: FieldConfig) {
+        if (field.action) {
+            const val = await field.action.onClick();
+            // @ts-ignore
+            formData[field.name] = val;
+            validateField(field.name);
+        }
+    }
 </script>
 
 {#snippet renderField(field: FieldConfig)}
@@ -126,57 +135,98 @@
                     disabled={field.disabled}
                     onblur={() => validateField(field.name)}
                     class={cn(
-                        "flex min-h-[100px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                        "flex min-h-25 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
                         errors[field.name] && "border-destructive focus-visible:ring-destructive"
                     )}
                 ></textarea>
             {:else if field.type === 'picker'}
                 {#if field.labelKey}
-            <ModalPicker
-              bind:value={formData[field.name]}
-              bind:label={formData[field.labelKey]}
-              title={field.label}
-              loadOptions={field.loadOptions}
-              placeholder={field.placeholder}
-              disabled={field.disabled}
-              storageKey={field.storageKey || `picker_history_${field.name}`}
-              displayFields={field.displayFields}
-              renderOption={field.renderOption}
-              className={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
-            />
-          {:else}
-            <ModalPicker
-              bind:value={formData[field.name]}
-              title={field.label}
-              loadOptions={field.loadOptions}
-              placeholder={field.placeholder}
-              disabled={field.disabled}
-              storageKey={field.storageKey || `picker_history_${field.name}`}
-              displayFields={field.displayFields}
-              renderOption={field.renderOption}
-              className={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
-            />
-          {/if}
+                    {#if formData[field.labelKey] !== undefined}
+                        <ModalPicker
+                          bind:value={formData[field.name]}
+                          bind:label={formData[field.labelKey]}
+                          title={field.label}
+                          loadOptions={field.loadOptions}
+                          placeholder={field.placeholder}
+                          disabled={field.disabled}
+                          storageKey={field.storageKey || `picker_history_${field.name}`}
+                          displayFields={field.displayFields}
+                          renderOption={field.renderOption}
+                          className={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+                        />
+                    {:else}
+                        <ModalPicker
+                          bind:value={formData[field.name]}
+                          title={field.label}
+                          loadOptions={field.loadOptions}
+                          placeholder={field.placeholder}
+                          disabled={field.disabled}
+                          storageKey={field.storageKey || `picker_history_${field.name}`}
+                          displayFields={field.displayFields}
+                          renderOption={field.renderOption}
+                          className={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+                        />
+                    {/if}
+                {:else}
+                    <ModalPicker
+                      bind:value={formData[field.name]}
+                      title={field.label}
+                      loadOptions={field.loadOptions}
+                      placeholder={field.placeholder}
+                      disabled={field.disabled}
+                      storageKey={field.storageKey || `picker_history_${field.name}`}
+                      displayFields={field.displayFields}
+                      renderOption={field.renderOption}
+                      className={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+                    />
+                {/if}
             {:else if field.type === 'number'}
-                <Input
-                    id={field.name}
-                    type="number"
-                    bind:value={formData[field.name]}
-                    placeholder={field.placeholder}
-                    disabled={field.disabled}
-                    onblur={() => validateField(field.name)}
-                    class={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
-                />
+                <div class="flex gap-2">
+                    <Input
+                        id={field.name}
+                        type="number"
+                        bind:value={formData[field.name]}
+                        placeholder={field.placeholder}
+                        disabled={field.disabled}
+                        onblur={() => validateField(field.name)}
+                        class={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+                    />
+                    {#if field.action}
+                        <Button variant="outline" onclick={() => handleFieldAction(field)} type="button">
+                            {field.action.label}
+                        </Button>
+                    {/if}
+                </div>
+            {:else if field.type === 'switch'}
+                <div class="flex items-center space-x-2">
+                    <input
+                        type="checkbox"
+                        id={field.name}
+                        class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                        bind:checked={formData[field.name] as boolean}
+                        disabled={field.disabled}
+                    />
+                    <Label for={field.name} class="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                        {field.placeholder || (formData[field.name] ? "Active" : "Inactive")}
+                    </Label>
+                </div>
             {:else}
-                <Input
-                    id={field.name}
-                    type={field.type || 'text'}
-                    bind:value={formData[field.name] as string}
-                    placeholder={field.placeholder}
-                    disabled={field.disabled}
-                    onblur={() => validateField(field.name)}
-                    class={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
-                />
+                <div class="flex gap-2">
+                    <Input
+                        id={field.name}
+                        type={field.type || 'text'}
+                        bind:value={formData[field.name] as string}
+                        placeholder={field.placeholder}
+                        disabled={field.disabled}
+                        onblur={() => validateField(field.name)}
+                        class={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+                    />
+                    {#if field.action}
+                        <Button variant="outline" onclick={() => handleFieldAction(field)} type="button">
+                            {field.action.label}
+                        </Button>
+                    {/if}
+                </div>
             {/if}
             
             {#if errors[field.name]}
@@ -195,7 +245,7 @@
 
 <Dialog.Dialog bind:open>
 	<Dialog.Content class={cn(
-		"sm:max-w-[640px] flex flex-col p-0 gap-0 overflow-hidden transition-[height]",
+		"sm:max-w-160 flex flex-col p-0 gap-0 overflow-hidden transition-[height]",
 		config.tabs.length > 1 ? "h-[80vh]" : "max-h-[85vh]"
 	)}>
         {#if config.tabs.length > 1}

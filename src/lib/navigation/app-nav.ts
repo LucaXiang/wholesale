@@ -1,4 +1,4 @@
-export type AppNavKey = "dashboard" | "inventory" | "orders" | "customers" | "settings" | "products" | "suppliers";
+export type AppNavKey = "dashboard" | "inventory" | "orders" | "customers" | "settings" | "products" | "suppliers" | "categories";
 
 export type Permission = AppNavKey | "*";
 
@@ -11,6 +11,7 @@ export type AppNavItem = {
 export const appNavItems: AppNavItem[] = [
 	{ key: "dashboard", title: "工作台", href: "/app/dashboard" },
 	{ key: "products", title: "商品管理", href: "/app/products" },
+	{ key: "categories", title: "分类管理", href: "/app/categories" },
 	{ key: "inventory", title: "库存管理", href: "/app/inventory" },
 	{ key: "suppliers", title: "供应商管理", href: "/app/suppliers" },
 	{ key: "orders", title: "订单处理", href: "/app/orders" },
@@ -21,6 +22,7 @@ export const appNavItems: AppNavItem[] = [
 export const allAppNavKeys: AppNavKey[] = [
 	"dashboard",
 	"products",
+	"categories",
 	"inventory",
 	"suppliers",
 	"orders",

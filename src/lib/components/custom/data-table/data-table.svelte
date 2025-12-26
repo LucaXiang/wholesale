@@ -444,7 +444,7 @@
 				暂无数据
 			</div>
 		{/if}
-		<table class="w-full min-w-300 caption-bottom text-sm">
+		<table class="w-full min-w-full caption-bottom text-sm">
 			<thead
 				class="[&_th]:text-muted-foreground whitespace-nowrap [&_th]:h-12 [&_th]:px-4 [&_th]:text-left [&_th]:align-middle [&_th]:font-medium [&_th:has([role=checkbox])]:pr-0 [&_tr]:border-b"
 			>

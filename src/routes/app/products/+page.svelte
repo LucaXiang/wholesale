@@ -54,6 +54,8 @@
 
 	// CSV Fields Configuration
 	const csvFields: CsvFieldConfig[] = [
+		{ key: "product_id", header: "商品ID", type: "number" },
+		{ key: "barcode", header: "条形码", maxLength: 50 },
 		{ key: "name", header: "商品名称", required: true, maxLength: 255 },
 		{ key: "sku", header: "SKU", required: true, maxLength: 100 },
         { key: "category", header: "分类", maxLength: 100 },
@@ -75,6 +77,8 @@
 		},
 		templateData: [
 			{
+				商品ID: 10000001,
+				条形码: "1234567890123",
 				商品名称: "示例商品",
 				SKU: "SKU001",
                 分类: "电子产品",
@@ -85,6 +89,8 @@
 				描述: "这是一个示例商品",
 			},
             {
+				商品ID: 10000002,
+				条形码: "9876543210987",
 				商品名称: "IPhone 16 Pro Max",
 				SKU: "IP16PM-256-BLK",
                 分类: "手机",
@@ -124,6 +130,18 @@
 			headerClass: "w-[60px]",
 			class: "w-[60px]",
 			sticky: "left",
+		},
+        {
+			key: "product_id",
+			title: "商品ID",
+			value: (v: Product) => v.product_id || "-",
+			sortable: true,
+		},
+        {
+			key: "barcode",
+			title: "条形码",
+			value: (v: Product) => v.barcode || "-",
+			sortable: true,
 		},
         {
 			key: "sku",

@@ -307,11 +307,14 @@ export interface Product {
 	supplier_id: number;
 	name: string;
 	sku: string;
+	product_id?: number;
+	barcode?: string;
 	description?: string;
 	tax_rate: number;
 	price: number;
 	stock_quantity: number;
 	category?: string;
+	category_id?: number;
 	is_active: boolean;
 }
 
@@ -319,20 +322,26 @@ export interface CreateProductRequest {
 	supplier_id: number;
 	name: string;
 	sku: string;
+	product_id?: number;
+	barcode?: string;
 	description?: string;
 	tax_rate: number;
 	price: number;
 	stock_quantity: number;
 	category?: string;
+	category_id?: number;
 }
 
 export interface UpdateProductRequest {
 	supplier_id?: number;
 	name?: string;
+	product_id?: number;
+	barcode?: string;
 	description?: string;
 	tax_rate?: number;
 	price?: number;
 	category?: string;
+	category_id?: number;
 }
 
 export async function getProductsApi(params?: { 
@@ -447,4 +456,53 @@ export async function deleteInventoryRecordApi(id: number): Promise<void> {
 	return apiRequest<void>(`/inventory-records/${id}`, {
 		method: 'DELETE',
 	});
+}
+
+// ===== Categories API =====
+
+export interface Category {
+    id: number;
+    name: string;
+    description?: string;
+    is_active: boolean;
+}
+
+export interface CreateCategoryRequest {
+    name: string;
+    description?: string;
+    is_active?: boolean;
+}
+
+export interface UpdateCategoryRequest {
+    name?: string;
+    description?: string;
+    is_active?: boolean;
+}
+
+export async function getCategoriesApi(): Promise<Category[]> {
+    return apiRequest<Category[]>('/categories');
+}
+
+export async function getCategoryApi(id: number): Promise<Category> {
+    return apiRequest<Category>(`/categories/${id}`);
+}
+
+export async function createCategoryApi(data: CreateCategoryRequest): Promise<Category> {
+    return apiRequest<Category>('/categories', {
+        method: 'POST',
+        body: JSON.stringify(data),
+    });
+}
+
+export async function updateCategoryApi(id: number, data: UpdateCategoryRequest): Promise<Category> {
+    return apiRequest<Category>(`/categories/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+    });
+}
+
+export async function deleteCategoryApi(id: number): Promise<void> {
+    return apiRequest<void>(`/categories/${id}`, {
+        method: 'DELETE',
+    });
 }

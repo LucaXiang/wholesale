@@ -36,6 +36,17 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
     let protected_routes: Router<AppState> = Router::new()
         .route("/auth/me", get(routes::me))
         .route("/auth/logout", post(routes::logout))
+        // Categories
+        .route(
+            "/categories",
+            get(routes::categories::list_categories).post(routes::categories::create_category),
+        )
+        .route(
+            "/categories/{id}",
+            get(routes::categories::get_category)
+                .put(routes::categories::update_category)
+                .delete(routes::categories::delete_category),
+        )
         // Suppliers
         .route("/suppliers/bulk", post(routes::bulk_create_suppliers))
         .route(

@@ -1,9 +1,11 @@
+pub mod categories;
 pub mod customers;
 pub mod inventory_records;
 pub mod products;
 pub mod suppliers;
 pub mod users;
 
+pub use categories::{CategoryCreateArgs, CategoryUpdateArgs};
 pub use customers::{CustomerCreateArgs, CustomerRepository, CustomerUpdateArgs};
 pub use inventory_records::{
     InventoryRecordCreateArgs, InventoryRecordRepository, InventoryRecordUpdateArgs,

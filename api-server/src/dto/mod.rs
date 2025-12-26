@@ -3,6 +3,7 @@ pub mod suppliers;
 pub mod customers;
 pub mod products;
 pub mod inventory_records;
+pub mod categories;
 
 pub use auth::{Claims, LoginRequest, LoginResponse, UserInfo};
 pub use suppliers::{
@@ -17,3 +18,4 @@ pub use products::{
 pub use inventory_records::{
     CreateInventoryRecordRequest, InventoryRecordResponse, UpdateInventoryRecordRequest,
 };
+pub use categories::{CreateCategoryRequest, UpdateCategoryRequest, CategoryResponse};

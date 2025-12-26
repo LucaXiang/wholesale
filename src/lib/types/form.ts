@@ -1,6 +1,6 @@
 import type { ZodSchema } from "zod";
 
-export type FieldType = "text" | "number" | "email" | "tel" | "textarea" | "select" | "date" | "picker";
+export type FieldType = "text" | "number" | "email" | "tel" | "textarea" | "select" | "date" | "picker" | "switch";
 
 export interface FieldOption {
     label: string;
@@ -24,6 +24,10 @@ export interface FieldConfig {
     displayFields?: { key: string; label?: string }[]; 
     description?: string;
     className?: string; // Custom class for the container
+    action?: {
+        label: string;
+        onClick: () => Promise<string | number>;
+    };
 }
 
 export interface FormTab {

@@ -6,11 +6,14 @@ pub struct CreateProductRequest {
     pub supplier_id: i64,
     pub name: String,
     pub sku: String,
+    pub product_id: i64,
+    pub barcode: String,
     pub description: Option<String>,
     pub tax_rate: i32,
     pub price: Decimal,
     pub stock_quantity: i32,
-    pub category: Option<String>,
+    pub category_id: i64,
+    pub sub_category: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -22,10 +25,13 @@ pub struct BulkCreateProductRequest {
 pub struct UpdateProductRequest {
     pub supplier_id: Option<i64>,
     pub name: Option<String>,
+    pub product_id: Option<i64>,
+    pub barcode: Option<String>,
     pub description: Option<String>,
     pub tax_rate: Option<i32>,
     pub price: Option<Decimal>,
-    pub category: Option<String>,
+    pub category_id: Option<i64>,
+    pub sub_category: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,11 +62,14 @@ pub struct ProductResponse {
     pub supplier_id: i64,
     pub name: String,
     pub sku: String,
+    pub product_id: i64,
+    pub barcode: String,
     pub description: Option<String>,
     pub tax_rate: i32,
     pub price: Decimal,
     pub stock_quantity: i32,
-    pub category: Option<String>,
+    pub category_id: i64,
+    pub sub_category: Option<String>,
     pub is_active: bool,
 }
 
@@ -71,11 +80,14 @@ impl From<crate::db::models::Product> for ProductResponse {
             supplier_id: product.supplier_id,
             name: product.name,
             sku: product.sku,
+            product_id: product.product_id,
+            barcode: product.barcode,
             description: product.description,
             tax_rate: product.tax_rate,
             price: product.price,
             stock_quantity: product.stock_quantity,
-            category: product.category,
+            category_id: product.category_id,
+            sub_category: product.sub_category,
             is_active: product.is_active,
         }
     }

@@ -4,12 +4,13 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/stores";
 	import { appNavItems, type AppNavKey, type Permission } from "$lib/navigation/app-nav";
-	import { LayoutDashboard, Package, ShoppingCart, Users, Settings, Tag, Truck } from "@lucide/svelte";
+	import { LayoutDashboard, Package, ShoppingCart, Users, Settings, Tag, Truck, FolderTree } from "@lucide/svelte";
 
 	const iconByKey = {
 		dashboard: LayoutDashboard,
 		inventory: Package,
 		products: Tag,
+        categories: FolderTree,
 		suppliers: Truck,
 		orders: ShoppingCart,
 		customers: Users,

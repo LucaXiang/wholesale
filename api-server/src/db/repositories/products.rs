@@ -6,20 +6,26 @@ pub struct ProductCreateArgs<'a> {
     pub supplier_id: i64,
     pub name: &'a str,
     pub sku: &'a str,
+    pub product_id: i64,
+    pub barcode: &'a str,
     pub description: Option<&'a str>,
     pub tax_rate: i32,
     pub price: Decimal,
     pub stock_quantity: i32,
-    pub category: Option<&'a str>,
+    pub category_id: i64,
+    pub sub_category: Option<&'a str>,
 }
 
 pub struct ProductUpdateArgs<'a> {
     pub supplier_id: Option<i64>,
     pub name: Option<&'a str>,
+    pub product_id: Option<i64>,
+    pub barcode: Option<&'a str>,
     pub description: Option<&'a str>,
     pub tax_rate: Option<i32>,
     pub price: Option<Decimal>,
-    pub category: Option<&'a str>,
+    pub category_id: Option<i64>,
+    pub sub_category: Option<&'a str>,
 }
 
 pub struct ProductRepository;
@@ -59,8 +65,6 @@ impl ProductRepository {
                     query_builder.push_bind(term.clone());
                     query_builder.push(" OR sku ILIKE ");
                     query_builder.push_bind(term.clone());
-                    query_builder.push(" OR category ILIKE ");
-                    query_builder.push_bind(term.clone());
                     query_builder.push(" OR description ILIKE ");
                     query_builder.push_bind(term.clone());
                     query_builder.push(")");
@@ -69,13 +73,11 @@ impl ProductRepository {
                     count_builder.push_bind(term.clone());
                     count_builder.push(" OR sku ILIKE ");
                     count_builder.push_bind(term.clone());
-                    count_builder.push(" OR category ILIKE ");
-                    count_builder.push_bind(term.clone());
                     count_builder.push(" OR description ILIKE ");
                     count_builder.push_bind(term);
                     count_builder.push(")");
                 } else {
-                    let allowed_cols = ["name", "sku", "category", "description"];
+                    let allowed_cols = ["name", "sku", "description"];
 
                     let col = if allowed_cols.contains(&key.as_str()) {
                         key.as_str()
@@ -147,8 +149,8 @@ impl ProductRepository {
         sqlx::query_as!(
             Product,
             r#"
-            INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             RETURNING *
             "#,
             args.supplier_id,
@@ -158,7 +160,10 @@ impl ProductRepository {
             args.tax_rate,
             args.price,
             args.stock_quantity,
-            args.category
+            args.category_id,
+            args.sub_category,
+            args.product_id,
+            args.barcode
         )
         .fetch_one(pool)
         .await
@@ -170,7 +175,7 @@ impl ProductRepository {
         products: Vec<ProductCreateArgs<'_>>,
     ) -> Result<Vec<Product>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category) "
+            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode) "
         );
 
         query_builder.push_values(products, |mut b, product| {
@@ -181,7 +186,10 @@ impl ProductRepository {
                 .push_bind(product.tax_rate)
                 .push_bind(product.price)
                 .push_bind(product.stock_quantity)
-                .push_bind(product.category);
+                .push_bind(product.category_id)
+                .push_bind(product.sub_category)
+                .push_bind(product.product_id)
+                .push_bind(product.barcode);
         });
 
         query_builder.push(" RETURNING *");
@@ -207,7 +215,10 @@ impl ProductRepository {
                 description = COALESCE($4, description),
                 tax_rate = COALESCE($5, tax_rate),
                 price = COALESCE($6, price),
-                category = COALESCE($7, category)
+                category_id = COALESCE($7, category_id),
+                sub_category = COALESCE($8, sub_category),
+                product_id = COALESCE($9, product_id),
+                barcode = COALESCE($10, barcode)
             WHERE id = $1
             RETURNING *
             "#,
@@ -217,7 +228,10 @@ impl ProductRepository {
             args.description,
             args.tax_rate,
             args.price,
-            args.category
+            args.category_id,
+            args.sub_category,
+            args.product_id,
+            args.barcode
         )
         .fetch_one(pool)
         .await

@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod categories;
 pub mod customers;
 pub mod health;
 pub mod inventory_records;

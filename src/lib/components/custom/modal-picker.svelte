@@ -27,7 +27,7 @@
         disabled?: boolean;
         storageKey?: string;
         displayFields?: { key: string; label?: string }[];
-        renderOption?: (option: FieldOption) => any;
+        renderOption?: import("svelte").Snippet<[FieldOption]>;
         className?: string;
     }>();
 
