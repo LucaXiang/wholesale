@@ -16,28 +16,22 @@
         open = $bindable(false),
         initialData = null,
         isLoading = false,
-        suppliers = [],
-        categories = [],
         onSubmit
     } = $props<{
         open: boolean;
         initialData: Product | null;
         isLoading?: boolean;
-        suppliers: Supplier[];
-        categories?: any[]; // Allow passing categories if available, though we fetch them dynamically usually
         onSubmit: (data: CreateProductRequest) => Promise<void>;
     }>();
 
-    // Prepare initial data with resolved names
+    // Prepare initial data without relying on passed suppliers
+    // The form will fetch supplier/category names dynamically through the pickers
     let formDataWithExtra = $derived(initialData ? {
         ...initialData,
         supplier_id: initialData.supplier_id,
-        supplier_name: suppliers.find((s: Supplier) => s.id === initialData.supplier_id)?.name || '',
+        supplier_name: '',  // Will be resolved by the modal picker
         category_id: initialData.category_id,
-        // If we have category_id, we might not have the name if categories aren't passed. 
-        // But initialData might have 'category' (string) which is the legacy name.
-        // Or we rely on the picker to fetch options.
-        category_name: initialData.category || '',
+        category_name: '',  // Will be resolved by the modal picker
         sub_category: initialData.sub_category || ''
     } : null);
 
@@ -77,12 +71,8 @@
     }
 
     async function handleSubmit(data: ProductFormData) {
-        // Strip extra fields before submitting
+        // Strip extra fields before submitting (supplier_name and category_name are UI-only fields)
         const { supplier_name, category_name, ...rest } = data;
-        // Populate category string field for backward compatibility
-        if (category_name) {
-            rest.category = category_name;
-        }
         await onSubmit(rest);
     }
 
@@ -94,14 +84,13 @@
             supplier_name: "",
             name: "",
             sku: "",
-            product_id: undefined,
+            product_id: 0,
             barcode: "",
             description: "",
             tax_rate: 0,
             price: 0,
             stock_quantity: 0,
-            category: "",
-            category_id: undefined,
+            category_id: 0,
             category_name: "",
             sub_category: ""
         },

@@ -106,6 +106,32 @@ pub struct Product {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Product with relations (supplier_name, category_name)
+/// Used for optimized queries that JOIN with suppliers and categories
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct ProductWithRelations {
+    // Product fields
+    pub id: i64,
+    pub supplier_id: i64,
+    pub name: String,
+    pub sku: String,
+    pub product_id: i64,
+    pub barcode: String,
+    pub description: Option<String>,
+    pub tax_rate: i32,
+    #[sqlx(try_from = "sqlx::types::Decimal")]
+    pub price: rust_decimal::Decimal,
+    pub stock_quantity: i32,
+    pub category_id: i64,
+    pub sub_category: Option<String>,
+    pub is_active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    // Related fields
+    pub supplier_name: String,
+    pub category_name: String,
+}
+
 /// Inventory record model
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct InventoryRecord {

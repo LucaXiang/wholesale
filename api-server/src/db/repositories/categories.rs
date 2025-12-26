@@ -1,114 +1,95 @@
 use crate::db::models::Category;
+use crate::db::repositories::SearchableRepository;
+use crate::impl_soft_delete;
 use sqlx::PgPool;
 
 pub struct CategoryCreateArgs<'a> {
     pub name: &'a str,
     pub description: Option<&'a str>,
-    pub is_active: Option<bool>,
 }
 
 pub struct CategoryUpdateArgs<'a> {
     pub name: Option<&'a str>,
     pub description: Option<&'a str>,
-    pub is_active: Option<bool>,
 }
 
-pub async fn create(pool: &PgPool, args: CategoryCreateArgs<'_>) -> Result<Category, sqlx::Error> {
-    let is_active = args.is_active.unwrap_or(true);
-    sqlx::query_as!(
-        Category,
-        r#"
-        INSERT INTO categories (name, description, is_active)
-        VALUES ($1, $2, $3)
-        RETURNING *
-        "#,
-        args.name,
-        args.description,
-        is_active
-    )
-    .fetch_one(pool)
-    .await
-}
+pub struct CategoryRepository;
 
-pub async fn get_by_id(pool: &PgPool, id: i64) -> Result<Option<Category>, sqlx::Error> {
-    sqlx::query_as!(
-        Category,
-        r#"
-        SELECT * FROM categories WHERE id = $1
-        "#,
-        id
-    )
-    .fetch_optional(pool)
-    .await
-}
+// Implement SearchableRepository trait for common search/filter logic
+impl SearchableRepository for CategoryRepository {
+    type Model = Category;
 
-pub async fn get_all(pool: &PgPool) -> Result<Vec<Category>, sqlx::Error> {
-    sqlx::query_as!(
-        Category,
-        r#"
-        SELECT * FROM categories ORDER BY id ASC
-        "#
-    )
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn get_active(pool: &PgPool) -> Result<Vec<Category>, sqlx::Error> {
-    sqlx::query_as!(
-        Category,
-        r#"
-        SELECT * FROM categories WHERE is_active = true ORDER BY id ASC
-        "#
-    )
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn update(
-    pool: &PgPool,
-    id: i64,
-    args: CategoryUpdateArgs<'_>,
-) -> Result<Option<Category>, sqlx::Error> {
-    let mut builder = sqlx::QueryBuilder::new("UPDATE categories SET ");
-    let mut separated = builder.separated(", ");
-
-    if let Some(name) = args.name {
-        separated.push("name = ");
-        separated.push_bind_unseparated(name);
+    fn table_name() -> &'static str {
+        "categories"
     }
 
-    if let Some(description) = args.description {
-        separated.push("description = ");
-        separated.push_bind_unseparated(description);
+    fn searchable_columns() -> &'static [&'static str] {
+        &["name", "description"]
     }
+}
 
-    if let Some(is_active) = args.is_active {
-        separated.push("is_active = ");
-        separated.push_bind_unseparated(is_active);
-    }
-
-    builder.push(" WHERE id = ");
-    builder.push_bind(id);
-    builder.push(" RETURNING *");
-
-    builder
-        .build_query_as::<Category>()
-        .fetch_optional(pool)
+impl CategoryRepository {
+    /// Get all active categories
+    pub async fn find_all(pool: &PgPool) -> Result<Vec<Category>, sqlx::Error> {
+        sqlx::query_as!(
+            Category,
+            "SELECT * FROM categories WHERE is_active = true ORDER BY created_at DESC"
+        )
+        .fetch_all(pool)
         .await
+    }
+
+    // find_with_filter is now provided by SearchableRepository trait
+
+    /// Get category by ID
+    pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<Category>, sqlx::Error> {
+        sqlx::query_as!(Category, "SELECT * FROM categories WHERE id = $1", id)
+            .fetch_optional(pool)
+            .await
+    }
+
+    /// Create new category
+    pub async fn create(
+        pool: &PgPool,
+        args: CategoryCreateArgs<'_>,
+    ) -> Result<Category, sqlx::Error> {
+        sqlx::query_as!(
+            Category,
+            r#"
+            INSERT INTO categories (name, description)
+            VALUES ($1, $2)
+            RETURNING *
+            "#,
+            args.name,
+            args.description
+        )
+        .fetch_one(pool)
+        .await
+    }
+
+    /// Update category (using COALESCE for partial updates)
+    pub async fn update(
+        pool: &PgPool,
+        id: i64,
+        args: CategoryUpdateArgs<'_>,
+    ) -> Result<Category, sqlx::Error> {
+        sqlx::query_as!(
+            Category,
+            r#"
+            UPDATE categories
+            SET name = COALESCE($2, name),
+                description = COALESCE($3, description)
+            WHERE id = $1
+            RETURNING *
+            "#,
+            id,
+            args.name,
+            args.description
+        )
+        .fetch_one(pool)
+        .await
+    }
 }
 
-pub async fn delete(pool: &PgPool, id: i64) -> Result<bool, sqlx::Error> {
-    // Soft delete by setting is_active = false, or hard delete?
-    // Usually categories might be linked, so soft delete is safer.
-    // However, if we want real delete:
-    let result = sqlx::query!(
-        r#"
-        DELETE FROM categories WHERE id = $1
-        "#,
-        id
-    )
-    .execute(pool)
-    .await?;
-
-    Ok(result.rows_affected() > 0)
-}
+// Implement soft delete methods using macro
+impl_soft_delete!(CategoryRepository, "categories");

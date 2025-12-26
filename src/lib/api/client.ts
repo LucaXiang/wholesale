@@ -1,4 +1,5 @@
 // API Client for communicating with the backend
+import { toast } from 'svelte-sonner';
 
 let API_BASE: string | null = null;
 
@@ -40,11 +41,13 @@ async function getApiBaseUrl(): Promise<string> {
 }
 
 export class ApiError extends Error {
+	status: number;
 	code?: string;
 
-	constructor(message: string, code?: string) {
+	constructor(message: string, status: number = 0, code?: string) {
 		super(message);
 		this.name = 'ApiError';
+		this.status = status;
 		this.code = code;
 	}
 }
@@ -53,40 +56,144 @@ export async function apiRequest<T>(
 	endpoint: string,
 	options?: RequestInit
 ): Promise<T> {
-	const baseUrl = await getApiBaseUrl();
-	const token = localStorage.getItem('auth_token');
+	try {
+		const baseUrl = await getApiBaseUrl();
+		const token = localStorage.getItem('auth_token');
 
-	const response = await fetch(`${baseUrl}${endpoint}`, {
-		...options,
-		headers: {
-			'Content-Type': 'application/json',
-			...(token && { Authorization: `Bearer ${token}` }),
-			...options?.headers,
-		},
-	});
+		const response = await fetch(`${baseUrl}${endpoint}`, {
+			...options,
+			headers: {
+				'Content-Type': 'application/json',
+				...(token && { Authorization: `Bearer ${token}` }),
+				...options?.headers,
+			},
+		});
 
-	if (!response.ok) {
-		if (response.status === 401 && typeof window !== 'undefined') {
-			window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+		if (!response.ok) {
+			let error;
+			try {
+				error = await response.json();
+			} catch {
+				// Failed to parse error response
+				const apiError = new ApiError('请求失败', response.status, 'UNKNOWN_ERROR');
+				showErrorToast(apiError);
+				throw apiError;
+			}
+
+			// Handle nested error object from backend ({ error: { message: "...", ... } })
+			const errorMessage = error.error?.message || error.message || '请求失败';
+			const errorCode = error.error?.code || error.code;
+			const apiError = new ApiError(errorMessage, response.status, errorCode);
+
+			// Show toast based on status code
+			showErrorToast(apiError);
+
+			// Trigger auth:unauthorized event for 401
+			if (response.status === 401 && typeof window !== 'undefined') {
+				window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+			}
+
+			throw apiError;
 		}
 
-		let error;
-		try {
-			error = await response.json();
-		} catch {
-			throw new ApiError('Request failed', 'UNKNOWN_ERROR');
+		return response.json();
+	} catch (error) {
+		// Handle network errors (fetch failed, timeout, etc.)
+		if (error instanceof TypeError) {
+			const networkError = new ApiError('网络连接失败，请检查网络设置', 0, 'NETWORK_ERROR');
+			toast.error(networkError.message);
+			throw networkError;
 		}
-		
-		// Handle nested error object from backend ({ error: { message: "...", ... } })
-		if (error.error && error.error.message) {
-			throw new ApiError(error.error.message, error.error.code);
-		}
-		
-		throw new ApiError(error.message || 'Request failed', error.code);
+
+		// Re-throw ApiError
+		throw error;
 	}
-
-	return response.json();
 }
+
+/**
+ * Show appropriate toast message based on error status code
+ */
+function showErrorToast(error: ApiError): void {
+	if (error.status === 401) {
+		// Don't show toast for 401 - handled by auth:unauthorized event
+		return;
+	} else if (error.status === 404) {
+		toast.error('资源不存在');
+	} else if (error.status === 409) {
+		// Conflict - show specific message from backend
+		toast.error(error.message);
+	} else if (error.status === 400) {
+		// Bad request - show specific message from backend
+		toast.error(error.message);
+	} else if (error.status >= 500) {
+		toast.error('服务器错误，请稍后重试');
+	} else if (error.status >= 400) {
+		// Other client errors - show specific message
+		toast.error(error.message);
+	} else {
+		// Unknown error
+		toast.error(error.message || '操作失败');
+	}
+}
+
+// ===== Type Imports from Schemas =====
+
+import {
+	type UserInfo,
+	type LoginResponse,
+	type Product,
+	type ProductWithRelations,
+	type CreateProductRequest,
+	type UpdateProductRequest,
+	type PaginatedProductResponse,
+	type PaginatedProductWithRelationsResponse,
+	type Supplier,
+	type CreateSupplierRequest,
+	type UpdateSupplierRequest,
+	type PaginatedSupplierResponse,
+	type Customer,
+	type CreateCustomerRequest,
+	type UpdateCustomerRequest,
+	type Category,
+	type CreateCategoryRequest,
+	type UpdateCategoryRequest,
+	type InventoryRecord,
+	type CreateInventoryRecordRequest,
+	type UpdateInventoryRecordRequest,
+	LoginResponseSchema,
+	UserInfoSchema,
+	ProductSchema,
+	ProductWithRelationsSchema,
+	PaginatedProductSchema,
+	PaginatedProductWithRelationsSchema,
+	SupplierSchema,
+	PaginatedSupplierSchema,
+	CustomerSchema,
+	CategorySchema,
+	InventoryRecordSchema,
+} from './schemas';
+
+// Re-export types for backward compatibility
+export type {
+	UserInfo,
+	LoginResponse,
+	Product,
+	ProductWithRelations,
+	CreateProductRequest,
+	UpdateProductRequest,
+	Supplier,
+	CreateSupplierRequest,
+	UpdateSupplierRequest,
+	Customer,
+	CreateCustomerRequest,
+	UpdateCustomerRequest,
+	Category,
+	CreateCategoryRequest,
+	UpdateCategoryRequest,
+	InventoryRecord,
+	CreateInventoryRecordRequest,
+	UpdateInventoryRecordRequest,
+};
 
 // ===== Auth API =====
 
@@ -95,23 +202,13 @@ export interface LoginRequest {
 	password: string;
 }
 
-export interface UserInfo {
-	id: number;
-	username: string;
-	permissions: string[];
-}
-
-export interface LoginResponse {
-	token: string;
-	user: UserInfo;
-	expires_at: number;
-}
-
 export async function loginApi(username: string, password: string): Promise<LoginResponse> {
-	return apiRequest<LoginResponse>('/auth/login', {
+	const data = await apiRequest<LoginResponse>('/auth/login', {
 		method: 'POST',
 		body: JSON.stringify({ username, password }),
 	});
+	// Runtime validation
+	return LoginResponseSchema.parse(data);
 }
 
 export async function logoutApi(): Promise<void> {
@@ -122,77 +219,44 @@ export async function logoutApi(): Promise<void> {
 }
 
 export async function getMeApi(): Promise<UserInfo> {
-	return apiRequest<UserInfo>('/auth/me');
+	const data = await apiRequest<UserInfo>('/auth/me');
+	// Runtime validation
+	return UserInfoSchema.parse(data);
+}
+
+// ===== Generic Types =====
+
+export interface PaginatedResponse<T> {
+	items: T[];
+	total: number;
+	page: number;
+	page_size: number;
+	total_pages: number;
 }
 
 // ===== Suppliers API =====
 
-export interface Supplier {
-	id: number;
-	name: string;
-	contact_person?: string;
-	phone?: string;
-	email?: string;
-	address?: string;
-	nif?: string;
-	postal_code?: string;
-	city?: string;
-	province?: string;
-	country?: string;
-	is_active: boolean;
-}
+export async function getSuppliersApi(params?: {
+	page?: number;
+	pageSize?: number;
+	search?: string;
+	searchKey?: string;
+}): Promise<PaginatedSupplierResponse> {
+	const query = new URLSearchParams();
+	if (params?.page) query.append('page', params.page.toString());
+	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
+	if (params?.search) query.append('search', params.search);
+	if (params?.searchKey) query.append('search_key', params.searchKey);
 
-export interface CreateSupplierRequest {
-	name: string;
-	contact_person?: string;
-	phone?: string;
-	email?: string;
-	address?: string;
-	nif?: string;
-	postal_code?: string;
-	city?: string;
-	province?: string;
-	country?: string;
-}
-
-export interface UpdateSupplierRequest {
-	name?: string;
-	contact_person?: string;
-	phone?: string;
-	email?: string;
-	address?: string;
-	nif?: string;
-	postal_code?: string;
-	city?: string;
-	province?: string;
-	country?: string;
-}
-
-export interface PaginatedResponse<T> {
-    items: T[];
-    total: number;
-    page: number;
-    page_size: number;
-    total_pages: number;
-}
-
-export async function getSuppliersApi(params?: { 
-    page?: number; 
-    pageSize?: number; 
-    search?: string; 
-    searchKey?: string 
-}): Promise<PaginatedResponse<Supplier>> {
-    const query = new URLSearchParams();
-    if (params?.page) query.append('page', params.page.toString());
-    if (params?.pageSize) query.append('page_size', params.pageSize.toString());
-    if (params?.search) query.append('search', params.search);
-    if (params?.searchKey) query.append('search_key', params.searchKey);
-
-	return apiRequest<PaginatedResponse<Supplier>>(`/suppliers?${query.toString()}`);
+	const data = await apiRequest<PaginatedSupplierResponse>(`/suppliers?${query.toString()}`);
+	// Runtime validation
+	return PaginatedSupplierSchema.parse(data);
 }
 
 export async function getSupplierApi(id: number): Promise<Supplier> {
-	return apiRequest<Supplier>(`/suppliers/${id}`);
+	const data = await apiRequest<Supplier>(`/suppliers/${id}`);
+	// Runtime validation
+	return SupplierSchema.parse(data);
 }
 
 export async function createSupplierApi(data: CreateSupplierRequest): Promise<Supplier> {
@@ -231,53 +295,16 @@ export async function createSuppliersBulkApi(items: CreateSupplierRequest[]): Pr
 
 // ===== Customers API =====
 
-export interface Customer {
-	id: number;
-	name: string;
-	contact_person?: string;
-	phone?: string;
-	email?: string;
-	address?: string;
-	nif?: string;
-	postal_code?: string;
-	city?: string;
-	province?: string;
-	country?: string;
-	is_active: boolean;
-}
-
-export interface CreateCustomerRequest {
-	name: string;
-	contact_person?: string;
-	phone?: string;
-	email?: string;
-	address?: string;
-	nif?: string;
-	postal_code?: string;
-	city?: string;
-	province?: string;
-	country?: string;
-}
-
-export interface UpdateCustomerRequest {
-	name?: string;
-	contact_person?: string;
-	phone?: string;
-	email?: string;
-	address?: string;
-	nif?: string;
-	postal_code?: string;
-	city?: string;
-	province?: string;
-	country?: string;
-}
-
 export async function getCustomersApi(): Promise<Customer[]> {
-	return apiRequest<Customer[]>('/customers');
+	const data = await apiRequest<Customer[]>('/customers');
+	// Runtime validation
+	return data.map((item) => CustomerSchema.parse(item));
 }
 
 export async function getCustomerApi(id: number): Promise<Customer> {
-	return apiRequest<Customer>(`/customers/${id}`);
+	const data = await apiRequest<Customer>(`/customers/${id}`);
+	// Runtime validation
+	return CustomerSchema.parse(data);
 }
 
 export async function createCustomerApi(data: CreateCustomerRequest): Promise<Customer> {
@@ -302,65 +329,29 @@ export async function deleteCustomerApi(id: number): Promise<void> {
 
 // ===== Products API =====
 
-export interface Product {
-	id: number;
-	supplier_id: number;
-	name: string;
-	sku: string;
-	product_id?: number;
-	barcode?: string;
-	description?: string;
-	tax_rate: number;
-	price: number;
-	stock_quantity: number;
-	category?: string;
-	category_id?: number;
-	is_active: boolean;
-}
+export async function getProductsApi(params?: {
+	page?: number;
+	pageSize?: number;
+	search?: string;
+	searchKey?: string;
+}): Promise<PaginatedProductWithRelationsResponse> {
+	const query = new URLSearchParams();
+	if (params?.page) query.append('page', params.page.toString());
+	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
+	if (params?.search) query.append('search', params.search);
+	if (params?.searchKey) query.append('search_key', params.searchKey);
 
-export interface CreateProductRequest {
-	supplier_id: number;
-	name: string;
-	sku: string;
-	product_id?: number;
-	barcode?: string;
-	description?: string;
-	tax_rate: number;
-	price: number;
-	stock_quantity: number;
-	category?: string;
-	category_id?: number;
-}
-
-export interface UpdateProductRequest {
-	supplier_id?: number;
-	name?: string;
-	product_id?: number;
-	barcode?: string;
-	description?: string;
-	tax_rate?: number;
-	price?: number;
-	category?: string;
-	category_id?: number;
-}
-
-export async function getProductsApi(params?: { 
-    page?: number; 
-    pageSize?: number; 
-    search?: string; 
-    searchKey?: string 
-}): Promise<PaginatedResponse<Product>> {
-    const query = new URLSearchParams();
-    if (params?.page) query.append('page', params.page.toString());
-    if (params?.pageSize) query.append('page_size', params.pageSize.toString());
-    if (params?.search) query.append('search', params.search);
-    if (params?.searchKey) query.append('search_key', params.searchKey);
-
-	return apiRequest<PaginatedResponse<Product>>(`/products?${query.toString()}`);
+	const data = await apiRequest<PaginatedProductWithRelationsResponse>(
+		`/products?${query.toString()}`
+	);
+	// Runtime validation - now returns products with supplier_name and category_name
+	return PaginatedProductWithRelationsSchema.parse(data);
 }
 
 export async function getProductApi(id: number): Promise<Product> {
-	return apiRequest<Product>(`/products/${id}`);
+	const data = await apiRequest<Product>(`/products/${id}`);
+	// Runtime validation
+	return ProductSchema.parse(data);
 }
 
 export async function createProductApi(data: CreateProductRequest): Promise<Product> {
@@ -399,43 +390,22 @@ export async function createProductsBulkApi(items: CreateProductRequest[]): Prom
 
 // ===== Inventory Records API =====
 
-export interface InventoryRecord {
-	id: number;
-	product_id: number;
-	record_type: 'IN' | 'OUT';
-	quantity: number;
-	unit_price: number;
-	total_price: number;
-	note?: string;
-}
-
-export interface CreateInventoryRecordRequest {
-	product_id: number;
-	record_type: 'IN' | 'OUT';
-	quantity: number;
-	unit_price: number;
-	total_price: number;
-	note?: string;
-}
-
-export interface UpdateInventoryRecordRequest {
-	record_type?: 'IN' | 'OUT';
-	quantity?: number;
-	unit_price?: number;
-	total_price?: number;
-	note?: string;
-}
-
 export async function getInventoryRecordsApi(): Promise<InventoryRecord[]> {
-	return apiRequest<InventoryRecord[]>('/inventory-records');
+	const data = await apiRequest<InventoryRecord[]>('/inventory-records');
+	// Runtime validation
+	return data.map((item) => InventoryRecordSchema.parse(item));
 }
 
 export async function getInventoryRecordApi(id: number): Promise<InventoryRecord> {
-	return apiRequest<InventoryRecord>(`/inventory-records/${id}`);
+	const data = await apiRequest<InventoryRecord>(`/inventory-records/${id}`);
+	// Runtime validation
+	return InventoryRecordSchema.parse(data);
 }
 
 export async function getInventoryRecordsByProductApi(productId: number): Promise<InventoryRecord[]> {
-	return apiRequest<InventoryRecord[]>(`/inventory-records/product/${productId}`);
+	const data = await apiRequest<InventoryRecord[]>(`/inventory-records/product/${productId}`);
+	// Runtime validation
+	return data.map((item) => InventoryRecordSchema.parse(item));
 }
 
 export async function createInventoryRecordApi(data: CreateInventoryRecordRequest): Promise<InventoryRecord> {
@@ -460,31 +430,16 @@ export async function deleteInventoryRecordApi(id: number): Promise<void> {
 
 // ===== Categories API =====
 
-export interface Category {
-    id: number;
-    name: string;
-    description?: string;
-    is_active: boolean;
-}
-
-export interface CreateCategoryRequest {
-    name: string;
-    description?: string;
-    is_active?: boolean;
-}
-
-export interface UpdateCategoryRequest {
-    name?: string;
-    description?: string;
-    is_active?: boolean;
-}
-
 export async function getCategoriesApi(): Promise<Category[]> {
-    return apiRequest<Category[]>('/categories');
+	const data = await apiRequest<Category[]>('/categories');
+	// Runtime validation
+	return data.map((item) => CategorySchema.parse(item));
 }
 
 export async function getCategoryApi(id: number): Promise<Category> {
-    return apiRequest<Category>(`/categories/${id}`);
+	const data = await apiRequest<Category>(`/categories/${id}`);
+	// Runtime validation
+	return CategorySchema.parse(data);
 }
 
 export async function createCategoryApi(data: CreateCategoryRequest): Promise<Category> {

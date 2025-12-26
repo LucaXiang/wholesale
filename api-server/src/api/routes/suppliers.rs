@@ -1,5 +1,7 @@
 use crate::api::error::ApiError;
-use crate::db::repositories::{SupplierCreateArgs, SupplierRepository, SupplierUpdateArgs};
+use crate::db::repositories::{
+    SearchableRepository, SupplierCreateArgs, SupplierRepository, SupplierUpdateArgs,
+};
 use crate::dto::{
     BulkCreateSupplierRequest, CreateSupplierRequest, DeleteSuppliersRequest,
     PaginatedSupplierResponse, SupplierListRequest, SupplierResponse, UpdateSupplierRequest,

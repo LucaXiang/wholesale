@@ -3,7 +3,8 @@ use crate::db::repositories::products::{ProductCreateArgs, ProductUpdateArgs};
 use crate::db::repositories::ProductRepository;
 use crate::dto::{
     BulkCreateProductRequest, CreateProductRequest, DeleteProductsRequest,
-    PaginatedProductResponse, ProductListRequest, ProductResponse, UpdateProductRequest,
+    PaginatedProductWithRelationsResponse, ProductListRequest, ProductResponse,
+    ProductWithRelationsResponse, UpdateProductRequest,
 };
 use axum::{
     extract::{Path, Query, State},
@@ -11,22 +12,28 @@ use axum::{
 };
 use sqlx::PgPool;
 
-/// GET /api/products - Get all products with pagination and search
+/// GET /api/products - Get all products with pagination and search (optimized with JOIN)
 pub async fn list_products(
     State(pool): State<PgPool>,
     Query(query): Query<ProductListRequest>,
-) -> Result<Json<PaginatedProductResponse>, ApiError> {
+) -> Result<Json<PaginatedProductWithRelationsResponse>, ApiError> {
     let page = query.page.unwrap_or(1);
     let page_size = query.page_size.unwrap_or(10);
 
-    let (products, total) =
-        ProductRepository::find_with_filter(&pool, page, page_size, query.search, query.search_key)
-            .await?;
+    // Use optimized query with JOIN to get supplier and category names
+    let (products, total) = ProductRepository::find_with_filter_and_relations(
+        &pool,
+        page,
+        page_size,
+        query.search,
+        query.search_key,
+    )
+    .await?;
 
-    let items: Vec<ProductResponse> = products.into_iter().map(Into::into).collect();
+    let items: Vec<ProductWithRelationsResponse> = products.into_iter().map(Into::into).collect();
     let total_pages = (total as f64 / page_size as f64).ceil() as i64;
 
-    Ok(Json(PaginatedProductResponse {
+    Ok(Json(PaginatedProductWithRelationsResponse {
         items,
         total,
         page,
@@ -97,7 +104,32 @@ pub async fn create_products_bulk(
         return Ok(Json(vec![]));
     }
 
-    // Prepare args
+    // Collect all SKUs and barcodes for batch validation
+    let skus: Vec<String> = payload.items.iter().map(|i| i.sku.clone()).collect();
+    let barcodes: Vec<String> = payload.items.iter().map(|i| i.barcode.clone()).collect();
+
+    // Batch check for existing SKUs (optimized: 1 query instead of N queries)
+    let existing_skus = ProductRepository::find_by_skus(&pool, &skus).await?;
+    if !existing_skus.is_empty() {
+        let duplicate_skus: Vec<String> = existing_skus.iter().map(|p| p.sku.clone()).collect();
+        return Err(ApiError::Conflict(format!(
+            "The following SKUs already exist: {}",
+            duplicate_skus.join(", ")
+        )));
+    }
+
+    // Batch check for existing barcodes (optimized: 1 query instead of N queries)
+    let existing_barcodes = ProductRepository::find_by_barcodes(&pool, &barcodes).await?;
+    if !existing_barcodes.is_empty() {
+        let duplicate_barcodes: Vec<String> =
+            existing_barcodes.iter().map(|p| p.barcode.clone()).collect();
+        return Err(ApiError::Conflict(format!(
+            "The following barcodes already exist: {}",
+            duplicate_barcodes.join(", ")
+        )));
+    }
+
+    // Validate and prepare args
     let mut args_list = Vec::with_capacity(payload.items.len());
 
     for item in &payload.items {
@@ -108,12 +140,6 @@ pub async fn create_products_bulk(
                 item.sku
             )));
         }
-
-        // Note: In a real bulk insert, we might want to check all SKUs first or handle conflicts gracefully
-        // For now, we'll let the DB constraint fail if there's a duplicate (though find_by_sku check above suggests we want manual check)
-        // Optimization: checking one by one is slow. We should check all SKUs in one query.
-        // But to keep it simple and consistent with the repository pattern, we'll proceed.
-        // Actually, the repository create_bulk will likely fail if a unique constraint is violated.
 
         args_list.push(ProductCreateArgs {
             supplier_id: item.supplier_id,
@@ -130,9 +156,7 @@ pub async fn create_products_bulk(
         });
     }
 
-    // Check for existing SKUs to provide better error message
-    // This is optional but good for UX. Skipping for now to rely on DB constraints or simplicity.
-
+    // Create all products in bulk
     let products = ProductRepository::create_bulk(&pool, args_list).await?;
     let responses: Vec<ProductResponse> = products.into_iter().map(Into::into).collect();
 
@@ -195,6 +219,6 @@ pub async fn delete_products_bulk(
         return Ok(Json(()));
     }
 
-    ProductRepository::delete_bulk(&pool, payload.ids).await?;
+    ProductRepository::delete_bulk(&pool, &payload.ids).await?;
     Ok(Json(()))
 }

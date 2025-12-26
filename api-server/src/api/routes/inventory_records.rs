@@ -72,6 +72,9 @@ pub async fn create_inventory_record(
             payload.product_id
         )))?;
 
+    // Begin transaction
+    let mut tx = pool.begin().await?;
+
     // Create the record
     let args = InventoryRecordCreateArgs {
         product_id: payload.product_id,
@@ -82,7 +85,7 @@ pub async fn create_inventory_record(
         note: payload.note.as_deref(),
     };
 
-    let record = InventoryRecordRepository::create(&pool, args).await?;
+    let record = InventoryRecordRepository::create_tx(&mut *tx, args).await?;
 
     // Update product stock
     let quantity_delta = if payload.record_type == "IN" {
@@ -91,7 +94,10 @@ pub async fn create_inventory_record(
         -payload.quantity
     };
 
-    ProductRepository::update_stock(&pool, payload.product_id, quantity_delta).await?;
+    ProductRepository::update_stock_tx(&mut *tx, payload.product_id, quantity_delta).await?;
+
+    // Commit transaction
+    tx.commit().await?;
 
     Ok(Json(record.into()))
 }
@@ -135,6 +141,9 @@ pub async fn update_inventory_record(
         -existing.quantity
     };
 
+    // Begin transaction
+    let mut tx = pool.begin().await?;
+
     // Update the record
     let args = InventoryRecordUpdateArgs {
         record_type: payload.record_type.as_deref(),
@@ -144,7 +153,7 @@ pub async fn update_inventory_record(
         note: payload.note.as_deref(),
     };
 
-    let record = InventoryRecordRepository::update(&pool, id, args).await?;
+    let record = InventoryRecordRepository::update_tx(&mut *tx, id, args).await?;
 
     // Calculate new delta using updated record
     let new_delta = if record.record_type == "IN" {
@@ -157,8 +166,11 @@ pub async fn update_inventory_record(
 
     // Adjust product stock if changed
     if stock_adjustment != 0 {
-        ProductRepository::update_stock(&pool, record.product_id, stock_adjustment).await?;
+        ProductRepository::update_stock_tx(&mut *tx, record.product_id, stock_adjustment).await?;
     }
+
+    // Commit transaction
+    tx.commit().await?;
 
     Ok(Json(record.into()))
 }
@@ -183,11 +195,17 @@ pub async fn delete_inventory_record(
         record.quantity
     };
 
+    // Begin transaction
+    let mut tx = pool.begin().await?;
+
     // Delete the record
-    InventoryRecordRepository::delete(&pool, id).await?;
+    InventoryRecordRepository::delete_tx(&mut *tx, id).await?;
 
     // Reverse stock changes
-    ProductRepository::update_stock(&pool, record.product_id, stock_reversal).await?;
+    ProductRepository::update_stock_tx(&mut *tx, record.product_id, stock_reversal).await?;
+
+    // Commit transaction
+    tx.commit().await?;
 
     Ok(Json(()))
 }

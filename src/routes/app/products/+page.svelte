@@ -11,11 +11,10 @@
 		createProductApi,
 		updateProductApi,
 		deleteProductApi,
-        deleteProductsBulkApi,
-        createProductsBulkApi,
-        getSuppliersApi,
+		deleteProductsBulkApi,
+		createProductsBulkApi,
 		type Product,
-        type Supplier,
+		type ProductWithRelations,
 		type CreateProductRequest,
 	} from "$lib/api/client";
 	import { toast } from "svelte-sonner";
@@ -32,10 +31,8 @@
 	// Page configuration key for localStorage
 	const PAGE_KEY = "products";
 
-    let suppliers = $state<Supplier[]>([]);
-
-	// Initialize Table State
-	const tableState = new TableState<Product>({
+	// Initialize Table State with ProductWithRelations (includes supplier_name and category_name)
+	const tableState = new TableState<ProductWithRelations>({
 		pageKey: PAGE_KEY,
 		syncUrl: true,
 		fetcher: async (params) => {
@@ -113,12 +110,6 @@
 	let productToDelete = $state<Product | null>(null);
 	let isDeleting = $state(false);
 
-    // Helper to get supplier name efficiently
-    // We can use a map for O(1) lookup if needed, but array find is okay for small lists
-    function getSupplierName(id: number) {
-        return suppliers.find(s => s.id === id)?.name || `未知供应商(${id})`;
-    }
-
 	// Define columns
 	const columns = [
 		{
@@ -134,43 +125,43 @@
         {
 			key: "product_id",
 			title: "商品ID",
-			value: (v: Product) => v.product_id || "-",
+			value: (v: ProductWithRelations) => v.product_id || "-",
 			sortable: true,
 		},
         {
 			key: "barcode",
 			title: "条形码",
-			value: (v: Product) => v.barcode || "-",
+			value: (v: ProductWithRelations) => v.barcode || "-",
 			sortable: true,
 		},
         {
 			key: "sku",
 			title: "SKU",
-			value: (v: Product) => v.sku,
+			value: (v: ProductWithRelations) => v.sku,
 			sortable: true,
 		},
 		{
 			key: "name",
 			title: "名称",
-			value: (v: Product) => v.name,
+			value: (v: ProductWithRelations) => v.name,
 			sortable: true,
 		},
         {
-			key: "category",
+			key: "category_name",
 			title: "分类",
-			value: (v: Product) => v.category || "-",
+			value: (v: ProductWithRelations) => v.category_name,
 			sortable: true,
 		},
         {
-			key: "supplier_id",
+			key: "supplier_name",
 			title: "供应商",
-			value: (v: Product) => getSupplierName(v.supplier_id),
+			value: (v: ProductWithRelations) => v.supplier_name,
 			sortable: true,
 		},
 		{
 			key: "price",
 			title: "价格",
-			value: (v: Product) => formatCurrency(v.price),
+			value: (v: ProductWithRelations) => formatCurrency(v.price),
 			sortable: true,
             class: "text-right",
             headerClass: "text-right"
@@ -178,7 +169,7 @@
         {
 			key: "stock_quantity",
 			title: "库存",
-			value: (v: Product) => v.stock_quantity,
+			value: (v: ProductWithRelations) => v.stock_quantity,
 			sortable: true,
             class: "text-right",
             headerClass: "text-right"
@@ -262,13 +253,6 @@
 
 	onMount(async () => {
 		// Initial load
-        try {
-            const res = await getSuppliersApi({ page: 1, pageSize: 1000 });
-            suppliers = res.items;
-        } catch (e) {
-            console.error("Failed to load suppliers", e);
-            toast.error("加载供应商失败");
-        }
 		tableState.load();
 	});
 
@@ -387,7 +371,6 @@
 	bind:open={isDialogOpen}
 	initialData={editingProduct}
 	isLoading={isSaving}
-    {suppliers}
 	onSubmit={handleSave}
 />
 

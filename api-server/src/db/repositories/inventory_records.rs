@@ -79,6 +79,17 @@ impl InventoryRecordRepository {
         pool: &PgPool,
         args: InventoryRecordCreateArgs<'_>,
     ) -> Result<InventoryRecord, sqlx::Error> {
+        Self::create_tx(pool, args).await
+    }
+
+    /// Create new inventory record (transaction-aware version)
+    pub async fn create_tx<'a, E>(
+        executor: E,
+        args: InventoryRecordCreateArgs<'_>,
+    ) -> Result<InventoryRecord, sqlx::Error>
+    where
+        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+    {
         sqlx::query_as!(
             InventoryRecord,
             r#"
@@ -93,7 +104,7 @@ impl InventoryRecordRepository {
             args.total_price,
             args.note
         )
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await
     }
 
@@ -103,6 +114,18 @@ impl InventoryRecordRepository {
         id: i64,
         args: InventoryRecordUpdateArgs<'_>,
     ) -> Result<InventoryRecord, sqlx::Error> {
+        Self::update_tx(pool, id, args).await
+    }
+
+    /// Update inventory record (transaction-aware version)
+    pub async fn update_tx<'a, E>(
+        executor: E,
+        id: i64,
+        args: InventoryRecordUpdateArgs<'_>,
+    ) -> Result<InventoryRecord, sqlx::Error>
+    where
+        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+    {
         sqlx::query_as!(
             InventoryRecord,
             r#"
@@ -122,14 +145,25 @@ impl InventoryRecordRepository {
             args.total_price,
             args.note
         )
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await
     }
 
     /// Delete inventory record (hard delete - for corrections)
     pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
+        Self::delete_tx(pool, id).await
+    }
+
+    /// Delete inventory record (transaction-aware version)
+    pub async fn delete_tx<'a, E>(
+        executor: E,
+        id: i64,
+    ) -> Result<(), sqlx::Error>
+    where
+        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+    {
         sqlx::query!("DELETE FROM inventory_records WHERE id = $1", id)
-            .execute(pool)
+            .execute(executor)
             .await?;
         Ok(())
     }

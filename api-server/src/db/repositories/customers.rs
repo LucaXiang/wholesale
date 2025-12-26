@@ -1,4 +1,6 @@
 use crate::db::models::Customer;
+use crate::db::repositories::SearchableRepository;
+use crate::impl_soft_delete;
 use sqlx::PgPool;
 
 pub struct CustomerCreateArgs<'a> {
@@ -28,6 +30,19 @@ pub struct CustomerUpdateArgs<'a> {
 }
 
 pub struct CustomerRepository;
+
+// Implement SearchableRepository trait for common search/filter logic
+impl SearchableRepository for CustomerRepository {
+    type Model = Customer;
+
+    fn table_name() -> &'static str {
+        "customers"
+    }
+
+    fn searchable_columns() -> &'static [&'static str] {
+        &["name", "contact_person", "phone", "email", "nif"]
+    }
+}
 
 impl CustomerRepository {
     /// Get all active customers
@@ -113,11 +128,7 @@ impl CustomerRepository {
         .await
     }
 
-    /// Delete customer (soft delete)
-    pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE customers SET is_active = false WHERE id = $1", id)
-            .execute(pool)
-            .await?;
-        Ok(())
-    }
 }
+
+// Implement soft delete methods using macro
+impl_soft_delete!(CustomerRepository, "customers");

@@ -92,3 +92,54 @@ impl From<crate::db::models::Product> for ProductResponse {
         }
     }
 }
+
+/// Product response with related entity names (for optimized queries)
+#[derive(Debug, Serialize)]
+pub struct ProductWithRelationsResponse {
+    pub id: i64,
+    pub supplier_id: i64,
+    pub name: String,
+    pub sku: String,
+    pub product_id: i64,
+    pub barcode: String,
+    pub description: Option<String>,
+    pub tax_rate: i32,
+    pub price: Decimal,
+    pub stock_quantity: i32,
+    pub category_id: i64,
+    pub sub_category: Option<String>,
+    pub is_active: bool,
+    pub supplier_name: String,
+    pub category_name: String,
+}
+
+impl From<crate::db::models::ProductWithRelations> for ProductWithRelationsResponse {
+    fn from(product: crate::db::models::ProductWithRelations) -> Self {
+        Self {
+            id: product.id,
+            supplier_id: product.supplier_id,
+            name: product.name,
+            sku: product.sku,
+            product_id: product.product_id,
+            barcode: product.barcode,
+            description: product.description,
+            tax_rate: product.tax_rate,
+            price: product.price,
+            stock_quantity: product.stock_quantity,
+            category_id: product.category_id,
+            sub_category: product.sub_category,
+            is_active: product.is_active,
+            supplier_name: product.supplier_name,
+            category_name: product.category_name,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct PaginatedProductWithRelationsResponse {
+    pub items: Vec<ProductWithRelationsResponse>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+    pub total_pages: i64,
+}

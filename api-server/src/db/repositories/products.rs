@@ -1,4 +1,6 @@
-use crate::db::models::Product;
+use crate::db::models::{Product, ProductWithRelations};
+use crate::db::repositories::SearchableRepository;
+use crate::impl_soft_delete;
 use rust_decimal::Decimal;
 use sqlx::{PgPool, QueryBuilder};
 
@@ -30,6 +32,19 @@ pub struct ProductUpdateArgs<'a> {
 
 pub struct ProductRepository;
 
+// Implement SearchableRepository trait for common search/filter logic
+impl SearchableRepository for ProductRepository {
+    type Model = Product;
+
+    fn table_name() -> &'static str {
+        "products"
+    }
+
+    fn searchable_columns() -> &'static [&'static str] {
+        &["name", "sku", "description"]
+    }
+}
+
 impl ProductRepository {
     /// Get all active products
     pub async fn find_all(pool: &PgPool) -> Result<Vec<Product>, sqlx::Error> {
@@ -41,77 +56,7 @@ impl ProductRepository {
         .await
     }
 
-    /// Get products with filters
-    pub async fn find_with_filter(
-        pool: &PgPool,
-        page: i64,
-        page_size: i64,
-        search: Option<String>,
-        search_key: Option<String>,
-    ) -> Result<(Vec<Product>, i64), sqlx::Error> {
-        let mut query_builder: QueryBuilder<sqlx::Postgres> =
-            QueryBuilder::new("SELECT * FROM products WHERE is_active = true");
-        let mut count_builder: QueryBuilder<sqlx::Postgres> =
-            QueryBuilder::new("SELECT COUNT(*) FROM products WHERE is_active = true");
-
-        if let Some(s) = search {
-            if !s.is_empty() {
-                let key = search_key.unwrap_or_else(|| "all".to_string());
-
-                if key == "all" {
-                    let term = format!("%{}%", s);
-
-                    query_builder.push(" AND (name ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(" OR sku ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(" OR description ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(")");
-
-                    count_builder.push(" AND (name ILIKE ");
-                    count_builder.push_bind(term.clone());
-                    count_builder.push(" OR sku ILIKE ");
-                    count_builder.push_bind(term.clone());
-                    count_builder.push(" OR description ILIKE ");
-                    count_builder.push_bind(term);
-                    count_builder.push(")");
-                } else {
-                    let allowed_cols = ["name", "sku", "description"];
-
-                    let col = if allowed_cols.contains(&key.as_str()) {
-                        key.as_str()
-                    } else {
-                        "name"
-                    };
-
-                    query_builder.push(format!(" AND {} ILIKE ", col));
-                    count_builder.push(format!(" AND {} ILIKE ", col));
-                    query_builder.push_bind(format!("%{}%", s));
-                    count_builder.push_bind(format!("%{}%", s));
-                }
-            }
-        }
-
-        let count: i64 = count_builder.build_query_scalar().fetch_one(pool).await?;
-
-        query_builder.push(" ORDER BY created_at DESC");
-
-        if page > 0 && page_size > 0 {
-            let offset = (page - 1) * page_size;
-            query_builder.push(" LIMIT ");
-            query_builder.push_bind(page_size);
-            query_builder.push(" OFFSET ");
-            query_builder.push_bind(offset);
-        }
-
-        let products = query_builder
-            .build_query_as::<Product>()
-            .fetch_all(pool)
-            .await?;
-
-        Ok((products, count))
-    }
+    // find_with_filter is now provided by SearchableRepository trait
 
     /// Get product by ID
     pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<Product>, sqlx::Error> {
@@ -127,6 +72,34 @@ impl ProductRepository {
             .await
     }
 
+    /// Batch check if SKUs exist (for bulk creation validation)
+    pub async fn find_by_skus(
+        pool: &PgPool,
+        skus: &[String],
+    ) -> Result<Vec<Product>, sqlx::Error> {
+        sqlx::query_as!(
+            Product,
+            "SELECT * FROM products WHERE sku = ANY($1)",
+            skus
+        )
+        .fetch_all(pool)
+        .await
+    }
+
+    /// Batch check if barcodes exist (for bulk creation validation)
+    pub async fn find_by_barcodes(
+        pool: &PgPool,
+        barcodes: &[String],
+    ) -> Result<Vec<Product>, sqlx::Error> {
+        sqlx::query_as!(
+            Product,
+            "SELECT * FROM products WHERE barcode = ANY($1)",
+            barcodes
+        )
+        .fetch_all(pool)
+        .await
+    }
+
     /// Get products by supplier ID
     pub async fn find_by_supplier_id(
         pool: &PgPool,
@@ -139,6 +112,108 @@ impl ProductRepository {
         )
         .fetch_all(pool)
         .await
+    }
+
+    /// Find products with filter and relations (supplier_name, category_name)
+    /// Optimized query with JOIN to avoid N+1 queries
+    pub async fn find_with_filter_and_relations(
+        pool: &PgPool,
+        page: i64,
+        page_size: i64,
+        search: Option<String>,
+        search_key: Option<String>,
+    ) -> Result<(Vec<ProductWithRelations>, i64), sqlx::Error> {
+        let searchable_columns = ["p.name", "p.sku", "p.description"];
+
+        let mut query_builder = QueryBuilder::new(
+            r#"
+            SELECT
+                p.id, p.supplier_id, p.name, p.sku, p.product_id, p.barcode,
+                p.description, p.tax_rate, p.price, p.stock_quantity,
+                p.category_id, p.sub_category, p.is_active, p.created_at, p.updated_at,
+                s.name as supplier_name,
+                c.name as category_name
+            FROM products p
+            INNER JOIN suppliers s ON p.supplier_id = s.id
+            INNER JOIN categories c ON p.category_id = c.id
+            WHERE p.is_active = true
+            "#
+        );
+
+        let mut count_builder = QueryBuilder::new(
+            r#"
+            SELECT COUNT(*)
+            FROM products p
+            INNER JOIN suppliers s ON p.supplier_id = s.id
+            INNER JOIN categories c ON p.category_id = c.id
+            WHERE p.is_active = true
+            "#
+        );
+
+        // Apply search filters
+        if let Some(s) = search {
+            if !s.is_empty() {
+                let key = search_key.unwrap_or_else(|| "all".to_string());
+                let term = format!("%{}%", s);
+
+                if key == "all" {
+                    // Search across all columns
+                    query_builder.push(" AND (");
+                    count_builder.push(" AND (");
+
+                    for (i, col) in searchable_columns.iter().enumerate() {
+                        if i > 0 {
+                            query_builder.push(" OR ");
+                            count_builder.push(" OR ");
+                        }
+                        query_builder.push(format!("{} ILIKE ", col));
+                        query_builder.push_bind(term.clone());
+                        count_builder.push(format!("{} ILIKE ", col));
+                        count_builder.push_bind(term.clone());
+                    }
+
+                    query_builder.push(")");
+                    count_builder.push(")");
+                } else {
+                    // Search specific column
+                    let col = if searchable_columns.contains(&key.as_str()) {
+                        key.as_str()
+                    } else {
+                        searchable_columns[0]
+                    };
+
+                    query_builder.push(format!(" AND {} ILIKE ", col));
+                    query_builder.push_bind(term.clone());
+                    count_builder.push(format!(" AND {} ILIKE ", col));
+                    count_builder.push_bind(term);
+                }
+            }
+        }
+
+        // Get total count
+        let total: i64 = count_builder
+            .build_query_scalar()
+            .fetch_one(pool)
+            .await?;
+
+        // Add ordering and pagination
+        query_builder.push(" ORDER BY p.created_at DESC");
+
+        if page > 0 && page_size > 0 {
+            let offset = (page - 1) * page_size;
+            query_builder.push(" LIMIT ");
+            query_builder.push_bind(page_size);
+            query_builder.push(" OFFSET ");
+            query_builder.push_bind(offset);
+        }
+
+        // Execute query
+        let items = query_builder
+            .build_query_as::<ProductWithRelations>()
+            .fetch_all(pool)
+            .await?;
+
+        Ok((items, total))
     }
 
     /// Create new product
@@ -243,6 +318,18 @@ impl ProductRepository {
         id: i64,
         quantity_delta: i32,
     ) -> Result<Product, sqlx::Error> {
+        Self::update_stock_tx(pool, id, quantity_delta).await
+    }
+
+    /// Update stock quantity (transaction-aware version)
+    pub async fn update_stock_tx<'a, E>(
+        executor: E,
+        id: i64,
+        quantity_delta: i32,
+    ) -> Result<Product, sqlx::Error>
+    where
+        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
+    {
         sqlx::query_as!(
             Product,
             r#"
@@ -254,26 +341,11 @@ impl ProductRepository {
             id,
             quantity_delta
         )
-        .fetch_one(pool)
+        .fetch_one(executor)
         .await
     }
 
-    /// Delete product (soft delete)
-    pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE products SET is_active = false WHERE id = $1", id)
-            .execute(pool)
-            .await?;
-        Ok(())
-    }
-
-    /// Bulk delete products (soft delete)
-    pub async fn delete_bulk(pool: &PgPool, ids: Vec<i64>) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            "UPDATE products SET is_active = false WHERE id = ANY($1)",
-            &ids
-        )
-        .execute(pool)
-        .await?;
-        Ok(())
-    }
 }
+
+// Implement soft delete methods using macro
+impl_soft_delete!(ProductRepository, "products");

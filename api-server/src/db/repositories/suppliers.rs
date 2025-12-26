@@ -1,4 +1,6 @@
 use crate::db::models::Supplier;
+use crate::db::repositories::SearchableRepository;
+use crate::impl_soft_delete;
 use sqlx::{PgPool, QueryBuilder};
 
 pub struct SupplierCreateArgs<'a> {
@@ -29,6 +31,19 @@ pub struct SupplierUpdateArgs<'a> {
 
 pub struct SupplierRepository;
 
+// Implement SearchableRepository trait for common search/filter logic
+impl SearchableRepository for SupplierRepository {
+    type Model = Supplier;
+
+    fn table_name() -> &'static str {
+        "suppliers"
+    }
+
+    fn searchable_columns() -> &'static [&'static str] {
+        &["name", "contact_person", "phone", "email", "nif"]
+    }
+}
+
 impl SupplierRepository {
     /// Get all active suppliers
     pub async fn find_all(pool: &PgPool) -> Result<Vec<Supplier>, sqlx::Error> {
@@ -40,95 +55,7 @@ impl SupplierRepository {
         .await
     }
 
-    /// Get suppliers with filters
-    pub async fn find_with_filter(
-        pool: &PgPool,
-        page: i64,
-        page_size: i64,
-        search: Option<String>,
-        search_key: Option<String>,
-    ) -> Result<(Vec<Supplier>, i64), sqlx::Error> {
-        let mut query_builder: QueryBuilder<sqlx::Postgres> =
-            QueryBuilder::new("SELECT * FROM suppliers WHERE is_active = true");
-        let mut count_builder: QueryBuilder<sqlx::Postgres> =
-            QueryBuilder::new("SELECT COUNT(*) FROM suppliers WHERE is_active = true");
-
-        if let Some(s) = search {
-            if !s.is_empty() {
-                let key = search_key.unwrap_or_else(|| "all".to_string());
-
-                if key == "all" {
-                    let term = format!("%{}%", s);
-
-                    query_builder.push(" AND (name ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(" OR contact_person ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(" OR phone ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(" OR email ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(" OR nif ILIKE ");
-                    query_builder.push_bind(term.clone());
-                    query_builder.push(")");
-
-                    count_builder.push(" AND (name ILIKE ");
-                    count_builder.push_bind(term.clone());
-                    count_builder.push(" OR contact_person ILIKE ");
-                    count_builder.push_bind(term.clone());
-                    count_builder.push(" OR phone ILIKE ");
-                    count_builder.push_bind(term.clone());
-                    count_builder.push(" OR email ILIKE ");
-                    count_builder.push_bind(term.clone());
-                    count_builder.push(" OR nif ILIKE ");
-                    count_builder.push_bind(term); // Last one can move
-                    count_builder.push(")");
-                } else {
-                    let allowed_cols = [
-                        "name",
-                        "contact_person",
-                        "phone",
-                        "email",
-                        "nif",
-                        "address",
-                        "city",
-                        "province",
-                        "country",
-                    ];
-
-                    let col = if allowed_cols.contains(&key.as_str()) {
-                        key.as_str()
-                    } else {
-                        "name"
-                    };
-
-                    query_builder.push(format!(" AND {} ILIKE ", col));
-                    count_builder.push(format!(" AND {} ILIKE ", col));
-                    query_builder.push_bind(format!("%{}%", s));
-                    count_builder.push_bind(format!("%{}%", s));
-                }
-            }
-        }
-
-        let count: i64 = count_builder.build_query_scalar().fetch_one(pool).await?;
-
-        query_builder.push(" ORDER BY created_at DESC");
-
-        if page > 0 && page_size > 0 {
-            let offset = (page - 1) * page_size;
-            query_builder.push(" LIMIT ");
-            query_builder.push_bind(page_size);
-            query_builder.push(" OFFSET ");
-            query_builder.push_bind(offset);
-        }
-
-        let suppliers = query_builder
-            .build_query_as::<Supplier>()
-            .fetch_all(pool)
-            .await?;
-
-        Ok((suppliers, count))
-    }
+    // find_with_filter is now provided by SearchableRepository trait
 
     /// Get supplier by ID
     pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<Supplier>, sqlx::Error> {
@@ -233,22 +160,7 @@ impl SupplierRepository {
         .await
     }
 
-    /// Delete supplier (soft delete)
-    pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE suppliers SET is_active = false WHERE id = $1", id)
-            .execute(pool)
-            .await?;
-        Ok(())
-    }
-
-    /// Bulk delete suppliers (soft delete)
-    pub async fn delete_bulk(pool: &PgPool, ids: &[i64]) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            "UPDATE suppliers SET is_active = false WHERE id = ANY($1)",
-            ids
-        )
-        .execute(pool)
-        .await?;
-        Ok(())
-    }
 }
+
+// Implement soft delete methods using macro
+impl_soft_delete!(SupplierRepository, "suppliers");
