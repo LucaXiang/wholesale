@@ -1,7 +1,13 @@
 <script lang="ts">
     import CategoryActions from "../actions/+page.svelte";
-    
-    let { row } = $props<{ row: any }>();
+    import type { Category } from "$lib/api/client";
+
+    type CategoryWithActions = Category & {
+        onEdit: () => void;
+        onDelete: () => void;
+    };
+
+    let { row } = $props<{ row: CategoryWithActions }>();
 </script>
 
 <CategoryActions 
