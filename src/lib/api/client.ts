@@ -335,8 +335,19 @@ export interface UpdateProductRequest {
 	category?: string;
 }
 
-export async function getProductsApi(): Promise<Product[]> {
-	return apiRequest<Product[]>('/products');
+export async function getProductsApi(params?: { 
+    page?: number; 
+    pageSize?: number; 
+    search?: string; 
+    searchKey?: string 
+}): Promise<PaginatedResponse<Product>> {
+    const query = new URLSearchParams();
+    if (params?.page) query.append('page', params.page.toString());
+    if (params?.pageSize) query.append('page_size', params.pageSize.toString());
+    if (params?.search) query.append('search', params.search);
+    if (params?.searchKey) query.append('search_key', params.searchKey);
+
+	return apiRequest<PaginatedResponse<Product>>(`/products?${query.toString()}`);
 }
 
 export async function getProductApi(id: number): Promise<Product> {
@@ -360,6 +371,20 @@ export async function updateProductApi(id: number, data: UpdateProductRequest): 
 export async function deleteProductApi(id: number): Promise<void> {
 	return apiRequest<void>(`/products/${id}`, {
 		method: 'DELETE',
+	});
+}
+
+export async function deleteProductsBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/products', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+
+export async function createProductsBulkApi(items: CreateProductRequest[]): Promise<Product[]> {
+	return apiRequest<Product[]>('/products/bulk', {
+		method: 'POST',
+		body: JSON.stringify({ items }),
 	});
 }
 

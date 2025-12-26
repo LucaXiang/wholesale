@@ -48,7 +48,7 @@
                 id: "basic",
                 label: "基本信息",
                 fields: [
-                    { name: "name", label: "名称", required: true, placeholder: "请输入供应商名称" },
+                    { name: "name", label: "名称", required: true, placeholder: "请输入供应商名称", className: "col-span-2" },
                     { name: "nif", label: "税号", placeholder: "请输入税号" },
                     { name: "contact_person", label: "联系人", placeholder: "请输入联系人姓名" },
                     { name: "phone", label: "电话", placeholder: "请输入联系电话" },
@@ -59,7 +59,7 @@
                 id: "address",
                 label: "地址信息",
                 fields: [
-                    { name: "address", label: "地址", placeholder: "请输入详细地址" },
+                    { name: "address", label: "地址", placeholder: "请输入详细地址", className: "col-span-2" },
                     { name: "city", label: "城市", placeholder: "请输入城市" },
                     { name: "province", label: "省份", placeholder: "请输入省份" },
                     { name: "postal_code", label: "邮编", placeholder: "请输入邮政编码" },

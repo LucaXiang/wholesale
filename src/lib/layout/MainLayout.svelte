@@ -15,7 +15,7 @@
 {#if useLayout}
   <Sidebar.SidebarProvider>
     <AppSidebar />
-    <Sidebar.SidebarInset class="overflow-x-hidden">
+    <Sidebar.SidebarInset class="overflow-x-hidden h-svh overflow-y-auto ">
       <Header />
       <div class="flex flex-1 flex-col gap-4 p-4 pt-0 min-w-0">
         {@render children?.()}

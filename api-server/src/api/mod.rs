@@ -62,9 +62,12 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
                 .delete(routes::delete_customer),
         )
         // Products
+        .route("/products/bulk", post(routes::create_products_bulk))
         .route(
             "/products",
-            get(routes::list_products).post(routes::create_product),
+            get(routes::list_products)
+                .post(routes::create_product)
+                .delete(routes::delete_products_bulk),
         )
         .route(
             "/products/{id}",

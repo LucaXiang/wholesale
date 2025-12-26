@@ -11,15 +11,39 @@
 		ChevronsRight,
 		LoaderCircle,
 		Settings2,
+		ArrowLeftRight,
 	} from "@lucide/svelte";
 	import * as Select from "$lib/components/ui/select";
 	import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+	import DataTableColumnReorder from "./data-table-column-reorder.svelte";
+	import { browser } from "$app/environment";
+
+	interface Props {
+		data: any[];
+		columns: any[];
+		searchKey?: string;
+		searchQuery?: string;
+		placeholder?: string;
+		className?: string;
+		selected?: string[];
+		manualPagination?: boolean;
+		totalCount?: number;
+		isLoading?: boolean;
+		page?: number;
+		pageSize?: number;
+		onSearch?: (value: string) => void;
+		onPaginationChange?: (page: number, pageSize: number) => void;
+		onSelectionChange?: (selected: string[]) => void;
+		debounceTime?: number;
+		storageKey?: string;
+	}
 
 	// Using $props for Svelte 5
 	let {
 		data,
 		columns,
 		searchKey = $bindable("name"),
+		searchQuery = $bindable(""),
 		placeholder = "搜索...",
 		className = "",
 		selected = $bindable([]),
@@ -33,21 +57,75 @@
 		onPaginationChange = undefined, // (page: number, pageSize: number) => void
 		onSelectionChange = undefined, // (selected: string[]) => void
 		debounceTime = 500,
-	} = $props();
+		storageKey = undefined,
+		toolbar,
+	}: Props & { toolbar?: import("svelte").Snippet } = $props();
 
-	let searchQuery = $state("");
 	let debouncedQuery = $state("");
 	let timer = $state<ReturnType<typeof setTimeout> | undefined>(undefined);
 	let hiddenColumnKeys = $state<string[]>([]);
 	let tableContainer = $state<HTMLDivElement | null>(null);
 	let hasScrolled = $state(false);
+	let isAtStart = $state(true);
+	let isAtEnd = $state(false);
+
+	let columnOrder = $state<string[]>([]);
+	let showReorderDialog = $state(false);
+
+	// Load order from local storage
+	$effect(() => {
+		if (storageKey && browser) {
+			const stored = localStorage.getItem(`datatable-order-${storageKey}`);
+			if (stored) {
+				try {
+					columnOrder = JSON.parse(stored);
+				} catch (e) {
+					console.error("Failed to parse stored column order", e);
+				}
+			}
+		}
+	});
+
+	function handleOrderChange(newOrder: string[]) {
+		columnOrder = newOrder;
+		if (storageKey && browser) {
+			localStorage.setItem(`datatable-order-${storageKey}`, JSON.stringify(newOrder));
+		}
+	}
+
+	// Compute Ordered Columns
+	let orderedColumns = $derived.by(() => {
+		if (!columnOrder.length) return columns;
+
+		const isFixedLeft = (c: any) => c.sticky === "left" || c.key === "select" || c.key === "id";
+		const isFixedRight = (c: any) => c.sticky === "right" || c.key === "actions";
+
+		const leftCols = columns.filter(isFixedLeft);
+		const rightCols = columns.filter(isFixedRight);
+		const middleCols = columns.filter((c: any) => !isFixedLeft(c) && !isFixedRight(c));
+
+		const sortedMiddle = [...middleCols].sort((a, b) => {
+			const idxA = columnOrder.indexOf(a.key);
+			const idxB = columnOrder.indexOf(b.key);
+			if (idxA === -1 && idxB === -1) return 0;
+			if (idxA === -1) return 1;
+			if (idxB === -1) return -1;
+			return idxA - idxB;
+		});
+
+		return [...leftCols, ...sortedMiddle, ...rightCols];
+	});
 
 	// Derive visible and searchable columns
 	let visibleColumns = $derived(
-		columns
-			.filter((c: any) => c.key === "actions" || !hiddenColumnKeys.includes(c.key))
+		orderedColumns
+			.filter(
+				(c: any) =>
+					c.sticky === "right" || c.key === "actions" || !hiddenColumnKeys.includes(c.key),
+			)
 			.map((c: any, index: number) => {
-				if (c.key === "actions") {
+				// Right Sticky (Actions)
+				if (c.sticky === "right" || c.key === "actions") {
 					return {
 						...c,
 						class:
@@ -58,23 +136,26 @@
 							" sticky right-0 z-20 bg-card text-center after:absolute after:inset-y-0 after:left-0 after:w-[1px] after:bg-border after:content-['']",
 					};
 				}
-				// Make the first column (usually checkbox/id) sticky to the left and centered
-				if (index === 0 && (c.key === "id" || c.key === "select")) {
+				// Left Sticky (Checkbox/ID)
+				if (c.sticky === "left" || (index === 0 && (c.key === "id" || c.key === "select"))) {
 					return {
 						...c,
 						class:
 							(c.class || "") +
-							" sticky left-0 z-20 bg-card text-center align-middle after:absolute after:inset-y-0 after:right-0 after:w-[1px] after:bg-border after:content-[''] before:absolute before:inset-0 before:bg-muted/50 before:opacity-0 group-hover:before:opacity-100 group-[.selected-row]:before:bg-primary/10 group-[.selected-row]:before:opacity-100 before:pointer-events-none",
+							" sticky left-0 z-20 bg-card text-center !px-2 align-middle after:absolute after:inset-y-0 after:right-0 after:w-[1px] after:bg-border after:content-[''] before:absolute before:inset-0 before:bg-muted/50 before:opacity-0 group-hover:before:opacity-100 group-[.selected-row]:before:bg-primary/10 group-[.selected-row]:before:opacity-100 before:pointer-events-none",
 						headerClass:
 							(c.headerClass || "") +
-							" sticky left-0 z-20 bg-card text-center align-middle after:absolute after:inset-y-0 after:right-0 after:w-[1px] after:bg-border after:content-['']",
+							" sticky left-0 z-20 bg-card !text-center !px-2 align-middle after:absolute after:inset-y-0 after:right-0 after:w-[1px] after:bg-border after:content-['']",
 					};
 				}
 				return c;
 			}),
 	);
+
 	let searchableColumns = $derived(
-		columns.filter((c: any) => c.title && c.key && c.key !== "actions"),
+		orderedColumns.filter(
+			(c: any) => c.title && c.key && c.key !== "actions" && c.sticky !== "right",
+		),
 	);
 
 	let currentSearchTitle = $derived(
@@ -91,6 +172,9 @@
 		if (timer) clearTimeout(timer);
 		timer = setTimeout(() => {
 			debouncedQuery = value;
+			if (manualPagination) {
+				page = 1;
+			}
 			if (manualPagination && onSearch) {
 				onSearch(value);
 			}
@@ -99,6 +183,7 @@
 
 	function handleSearchKeyChange(v: string) {
 		searchKey = v;
+		page = 1;
 		// Immediate update on key change
 		if (timer) clearTimeout(timer);
 		debouncedQuery = searchQuery;
@@ -239,24 +324,13 @@
 		if (!tableContainer) return;
 
 		const { scrollLeft, scrollWidth, clientWidth } = tableContainer;
-		const isAtStart = scrollLeft <= 1;
-		const isAtEnd = scrollLeft + clientWidth >= scrollWidth - 1;
+
+		isAtStart = scrollLeft <= 1;
+		isAtEnd = scrollLeft + clientWidth >= scrollWidth - 1;
 
 		// Mark as scrolled if user has scrolled
 		if (scrollLeft > 0) {
 			hasScrolled = true;
-		}
-
-		if (isAtStart) {
-			tableContainer.setAttribute("data-scroll-start", "");
-		} else {
-			tableContainer.removeAttribute("data-scroll-start");
-		}
-
-		if (isAtEnd || scrollWidth <= clientWidth) {
-			tableContainer.setAttribute("data-scroll-end", "");
-		} else {
-			tableContainer.removeAttribute("data-scroll-end");
 		}
 	}
 
@@ -287,10 +361,10 @@
 </script>
 
 <div class="w-full {className}">
-	<div class="flex items-center justify-between gap-2 py-4">
-		<div class="flex items-center gap-2">
+	<div class="flex flex-wrap items-center justify-between gap-2 py-4">
+		<div class="flex min-w-0 flex-1 items-center gap-2">
 			<Select.Root type="single" value={searchKey} onValueChange={handleSearchKeyChange}>
-				<Select.Trigger class="w-30">
+				<Select.Trigger class="w-30 shrink-0">
 					{currentSearchTitle}
 				</Select.Trigger>
 				<Select.Content>
@@ -300,40 +374,38 @@
 					{/each}
 				</Select.Content>
 			</Select.Root>
-			<Input {placeholder} value={searchQuery} oninput={handleSearch} class="max-w-sm" />
+			<Input {placeholder} value={searchQuery} oninput={handleSearch} class="max-w-xs min-w-40" />
+			{@render toolbar?.()}
 		</div>
-		<div class="flex items-center gap-4">
-			{#if !hasScrolled && tableContainer && tableContainer.scrollWidth > tableContainer.clientWidth}
-				<div class="text-muted-foreground flex animate-pulse items-center gap-1.5 py-2 text-xs">
-					<svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-						<path
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							stroke-width="2"
-							d="M7 16l-4-4m0 0l4-4m-4 4h18M17 8l4 4m0 0l-4 4"
-						></path>
-					</svg>
-					<span>提示：表格可左右滑动查看更多列</span>
-				</div>
-			{/if}
+		<div class="flex shrink-0 items-center gap-4">
 			{#if isLoading}
 				<div class="text-muted-foreground flex items-center text-sm">
 					<LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
 					加载中...
 				</div>
 			{/if}
-			<div class="text-muted-foreground text-sm">
+
+			<div class="text-muted-foreground hidden text-sm sm:block">
 				共 {totalItems} 条
 			</div>
+
+			<Button
+				variant="outline"
+				size="sm"
+				class="ml-auto h-9"
+				onclick={() => (showReorderDialog = true)}
+			>
+				<ArrowLeftRight class="mr-2 h-4 w-4" />
+				调整顺序
+			</Button>
+
 			<DropdownMenu.Root>
-				<DropdownMenu.Trigger
-					class={buttonVariants({ variant: "outline", size: "sm" }) + " ml-auto h-9"}
-				>
+				<DropdownMenu.Trigger class={buttonVariants({ variant: "outline", size: "sm" }) + " h-9"}>
 					<Settings2 class="mr-2 h-4 w-4" />
 					显示列
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
-					{#each columns.filter((c: any) => c.title && c.key !== "actions") as col}
+					{#each columns.filter((c: any) => c.title && c.key !== "actions" && c.sticky !== "right") as col}
 						<DropdownMenu.CheckboxItem
 							checked={!hiddenColumnKeys.includes(col.key)}
 							onCheckedChange={(checked) => {
@@ -353,7 +425,12 @@
 	</div>
 	<div
 		bind:this={tableContainer}
-		class="table-container relative min-h-100 overflow-x-scroll overflow-y-auto rounded-md border p-0"
+		class="table-container relative min-h-78.75 overflow-x-scroll overflow-y-auto rounded-md border p-0"
+		data-scroll-start={isAtStart ? "" : undefined}
+		data-scroll-end={isAtEnd ||
+		(tableContainer && tableContainer.scrollWidth <= tableContainer.clientWidth)
+			? ""
+			: undefined}
 	>
 		{#if isLoading && manualPagination && data.length === 0}
 			<div class="bg-background/50 absolute inset-0 z-10 flex h-24 items-center justify-center">
@@ -367,8 +444,10 @@
 				暂无数据
 			</div>
 		{/if}
-		<table class="min-w-300 caption-bottom text-sm w-full">
-			<thead class="[&_tr]:border-b [&_th]:h-12 [&_th]:px-4 [&_th]:text-left [&_th]:align-middle [&_th]:font-medium [&_th]:text-muted-foreground [&_th:has([role=checkbox])]:pr-0 whitespace-nowrap">
+		<table class="w-full min-w-300 caption-bottom text-sm">
+			<thead
+				class="[&_th]:text-muted-foreground whitespace-nowrap [&_th]:h-12 [&_th]:px-4 [&_th]:text-left [&_th]:align-middle [&_th]:font-medium [&_th:has([role=checkbox])]:pr-0 [&_tr]:border-b"
+			>
 				<tr>
 					{#each visibleColumns as col}
 						<th
@@ -380,7 +459,9 @@
 							{#if col.headerComponent}
 								<col.headerComponent />
 							{:else}
-								{col.title}
+								<div class={col.headerClass?.includes("text-right") ? "flex justify-end" : ""}>
+									{col.title}
+								</div>
 							{/if}
 						</th>
 					{/each}
@@ -389,12 +470,12 @@
 			<tbody>
 				{#each displayData as row (row.id)}
 					<tr
-						class={"border-b transition-colors group " +
+						class={"group border-b transition-colors " +
 							(selected.includes(row.id) ? "bg-primary/10 selected-row" : "hover:bg-muted/50")}
 					>
 						{#each visibleColumns as col}
 							<td
-								class={"p-4 align-middle [&:has([role=checkbox])]:pr-0 whitespace-nowrap [&:has([role=checkbox])]:text-center [&:has([role=checkbox])]:p-0 " +
+								class={"p-4 align-middle whitespace-nowrap [&:has([role=checkbox])]:p-0 [&:has([role=checkbox])]:text-center " +
 									(col.class || "")}
 							>
 								{#if col.renderComponent}
@@ -416,7 +497,9 @@
 				已选 {selected.length} / {totalItems} 项
 			</div>
 			{#if !hasScrolled && tableContainer && tableContainer.scrollWidth > tableContainer.clientWidth}
-				<div class="text-muted-foreground flex animate-pulse items-center gap-1.5 text-xs">
+				<div
+					class="text-muted-foreground hidden animate-pulse items-center gap-1.5 text-xs sm:flex"
+				>
 					<svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
 						<path
 							stroke-linecap="round"
@@ -487,6 +570,13 @@
 		</div>
 	</div>
 </div>
+
+<DataTableColumnReorder
+	bind:open={showReorderDialog}
+	{columns}
+	bind:value={columnOrder}
+	onConfirm={handleOrderChange}
+/>
 
 <style>
 	/* Force scrollbar to be always visible */
@@ -562,15 +652,5 @@
 
 	.table-container:not([data-scroll-end])::after {
 		opacity: 1;
-	}
-
-	/* Hide left shadow at start */
-	.table-container[data-scroll-start]::before {
-		opacity: 0;
-	}
-
-	/* Hide right shadow at end */
-	.table-container[data-scroll-end]::after {
-		opacity: 0;
 	}
 </style>

@@ -7,8 +7,10 @@
 	import { Label } from "$lib/components/ui/label";
     import { cn } from "$lib/utils";
 	import { LoaderCircle } from "@lucide/svelte";
+    import ModalPicker from "./modal-picker.svelte";
     import type { FormConfig, FieldConfig } from "$lib/types/form";
     import { untrack } from "svelte";
+    import { slide } from "svelte/transition";
 
 	let {
 		open = $bindable(false),
@@ -86,24 +88,24 @@
 			});
 			return;
 		}
-		await onSubmit(formData);
+		await onSubmit(result.data);
 	}
 </script>
 
 {#snippet renderField(field: FieldConfig)}
-    <div class="grid grid-cols-4 items-center gap-4 {field.className || ''}">
-        <Label for={field.name} class="text-right">
+    {@const isFullWidth = field.type === 'textarea' || field.className?.includes('col-span-full') || field.className?.includes('col-span-2')}
+    <div class={cn(
+        "flex flex-col gap-2",
+        isFullWidth ? "col-span-full" : "col-span-1",
+        field.className
+    )}>
+        <Label for={field.name} class={cn("text-sm font-medium", field.required && "after:content-['*'] after:ml-0.5 after:text-destructive")}>
             {field.label}
-            {#if field.required}<span class="text-red-500">*</span>{/if}
         </Label>
-        <div class="col-span-3 relative">
+        <div class="relative">
             {#if field.type === 'select'}
-                 <!-- Select implementation using bits-ui or shadcn-svelte select -->
-                 <!-- Simplified for now, assuming standard Select if needed, but native select is easier for generic forms unless we wrap the complex component -->
-                 <!-- Let's use standard select for simplicity in generic component or shadcn Select if bound correctly -->
-                 <!-- Using shadcn Select requires a bit more boilerplate with binding value -->
                  <Select.Root type="single" bind:value={formData[field.name] as string}>
-                    <Select.Trigger id={field.name}>
+                    <Select.Trigger id={field.name} class={cn(errors[field.name] && "border-destructive focus:ring-destructive")}>
                         {formData[field.name] 
                             ? field.options?.find(o => String(o.value) === String(formData[field.name]))?.label 
                             : (field.placeholder || "请选择")}
@@ -124,12 +126,47 @@
                     disabled={field.disabled}
                     onblur={() => validateField(field.name)}
                     class={cn(
-                        "border-input bg-background selection:bg-primary dark:bg-input/30 selection:text-primary-foreground ring-offset-background placeholder:text-muted-foreground flex min-h-15 w-full min-w-0 rounded-md border px-3 py-2 text-base shadow-xs transition-[color,box-shadow] outline-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
-                        "focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]",
-                        "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
-                        errors[field.name] ? "border-red-500 focus-visible:ring-red-500" : ""
+                        "flex min-h-[100px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                        errors[field.name] && "border-destructive focus-visible:ring-destructive"
                     )}
                 ></textarea>
+            {:else if field.type === 'picker'}
+                {#if field.labelKey}
+            <ModalPicker
+              bind:value={formData[field.name]}
+              bind:label={formData[field.labelKey]}
+              title={field.label}
+              loadOptions={field.loadOptions}
+              placeholder={field.placeholder}
+              disabled={field.disabled}
+              storageKey={field.storageKey || `picker_history_${field.name}`}
+              displayFields={field.displayFields}
+              renderOption={field.renderOption}
+              className={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+            />
+          {:else}
+            <ModalPicker
+              bind:value={formData[field.name]}
+              title={field.label}
+              loadOptions={field.loadOptions}
+              placeholder={field.placeholder}
+              disabled={field.disabled}
+              storageKey={field.storageKey || `picker_history_${field.name}`}
+              displayFields={field.displayFields}
+              renderOption={field.renderOption}
+              className={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+            />
+          {/if}
+            {:else if field.type === 'number'}
+                <Input
+                    id={field.name}
+                    type="number"
+                    bind:value={formData[field.name]}
+                    placeholder={field.placeholder}
+                    disabled={field.disabled}
+                    onblur={() => validateField(field.name)}
+                    class={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
+                />
             {:else}
                 <Input
                     id={field.name}
@@ -138,69 +175,112 @@
                     placeholder={field.placeholder}
                     disabled={field.disabled}
                     onblur={() => validateField(field.name)}
-                    class={errors[field.name] ? "border-red-500 focus-visible:ring-red-500" : ""}
+                    class={cn(errors[field.name] && "border-destructive focus-visible:ring-destructive")}
                 />
             {/if}
             
             {#if errors[field.name]}
-                <span class="text-xs text-red-500 absolute -bottom-5 left-0">{errors[field.name][0]}</span>
+                <div transition:slide={{ duration: 200, axis: 'y' }}>
+                    <p class="text-[0.8rem] font-medium text-destructive mt-1.5">
+                        {errors[field.name][0]}
+                    </p>
+                </div>
             {/if}
             {#if field.description}
-                <p class="text-[0.8rem] text-muted-foreground mt-1">{field.description}</p>
+                <p class="text-[0.8rem] text-muted-foreground mt-1.5">{field.description}</p>
             {/if}
         </div>
     </div>
 {/snippet}
 
 <Dialog.Dialog bind:open>
-	<Dialog.Content class="sm:max-w-150">
-		<Dialog.Header>
-			<Dialog.Title>{initialData ? `编辑${config.title}` : `新增${config.title}`}</Dialog.Title>
-			<Dialog.Description>
-				{config.description || `请填写${config.title}的详细信息。带 * 为必填项。`}
-			</Dialog.Description>
-		</Dialog.Header>
-
+	<Dialog.Content class={cn(
+		"sm:max-w-[640px] flex flex-col p-0 gap-0 overflow-hidden transition-[height]",
+		config.tabs.length > 1 ? "h-[80vh]" : "max-h-[85vh]"
+	)}>
         {#if config.tabs.length > 1}
-            <Tabs.Root value={config.tabs[0].id} class="w-full">
-                <Tabs.List class="grid w-full grid-cols-{config.tabs.length}">
+            <Tabs.Root value={config.tabs[0].id} class="flex flex-col h-full w-full overflow-hidden">
+                <div class="flex-none px-6 pt-6 pb-2 border-b space-y-4">
+                    <Dialog.Header class="p-0 space-y-1.5 text-left">
+                        <Dialog.Title class="text-xl">{initialData ? `编辑${config.title}` : `新增${config.title}`}</Dialog.Title>
+                        <Dialog.Description>
+                            {config.description || `请填写${config.title}的详细信息。带 * 为必填项。`}
+                        </Dialog.Description>
+                    </Dialog.Header>
+                    <Tabs.List class="w-full grid" style="grid-template-columns: repeat({config.tabs.length}, minmax(0, 1fr))">
+                        {#each config.tabs as tab}
+                            <Tabs.Trigger value={tab.id}>{tab.label}</Tabs.Trigger>
+                        {/each}
+                    </Tabs.List>
+                </div>
+
+                <div class="flex-1 overflow-y-auto px-6 py-6">
                     {#each config.tabs as tab}
-                        <Tabs.Trigger value={tab.id}>{tab.label}</Tabs.Trigger>
+                        <Tabs.Content value={tab.id} class="mt-0 outline-none">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6">
+                                {#each tab.fields as field}
+                                    {@render renderField(field)}
+                                {/each}
+                            </div>
+                        </Tabs.Content>
                     {/each}
-                </Tabs.List>
-
-                {#each config.tabs as tab}
-                    <Tabs.Content value={tab.id}>
-                        <div class="grid gap-6 py-4 mb-2">
-                            {#each tab.fields as field}
-                                {@render renderField(field)}
-                            {/each}
-                        </div>
-                    </Tabs.Content>
-                {/each}
+                </div>
+                
+                <div class="flex-none px-6 py-4 border-t bg-muted/5">
+                    <Dialog.Footer>
+                        <Button variant="outline" onclick={() => (open = false)} disabled={isLoading}>
+                            取消
+                        </Button>
+                        <Button 
+                            type="submit" 
+                            onclick={handleSubmit} 
+                            disabled={isLoading || !isDirty || !isValid}
+                        >
+                            {#if isLoading}
+                                <LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
+                            {/if}
+                            保存
+                        </Button>
+                    </Dialog.Footer>
+                </div>
             </Tabs.Root>
-        {:else if config.tabs.length === 1}
-             <div class="grid gap-6 py-4 mb-2">
-                {#each config.tabs[0].fields as field}
-                    {@render renderField(field)}
-                {/each}
-            </div>
-        {/if}
+        {:else}
+             <div class="flex-none px-6 py-6 border-b">
+                <Dialog.Header class="p-0 space-y-1.5 text-left">
+                    <Dialog.Title class="text-xl">{initialData ? `编辑${config.title}` : `新增${config.title}`}</Dialog.Title>
+                    <Dialog.Description>
+                        {config.description || `请填写${config.title}的详细信息。带 * 为必填项。`}
+                    </Dialog.Description>
+                </Dialog.Header>
+             </div>
+             
+             <div class="flex-1 overflow-y-auto px-6 py-6">
+                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6">
+                    {#if config.tabs.length > 0}
+                        {#each config.tabs[0].fields as field}
+                            {@render renderField(field)}
+                        {/each}
+                    {/if}
+                </div>
+             </div>
 
-		<Dialog.Footer>
-			<Button variant="outline" onclick={() => (open = false)} disabled={isLoading}>
-				取消
-			</Button>
-			<Button 
-				type="submit" 
-				onclick={handleSubmit} 
-				disabled={isLoading || !isDirty || !isValid}
-			>
-				{#if isLoading}
-					<LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
-				{/if}
-				保存
-			</Button>
-		</Dialog.Footer>
+             <div class="flex-none px-6 py-4 border-t bg-muted/5">
+                <Dialog.Footer>
+                    <Button variant="outline" onclick={() => (open = false)} disabled={isLoading}>
+                        取消
+                    </Button>
+                    <Button 
+                        type="submit" 
+                        onclick={handleSubmit} 
+                        disabled={isLoading || !isDirty || !isValid}
+                    >
+                        {#if isLoading}
+                            <LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
+                        {/if}
+                        保存
+                    </Button>
+                </Dialog.Footer>
+             </div>
+        {/if}
 	</Dialog.Content>
 </Dialog.Dialog>

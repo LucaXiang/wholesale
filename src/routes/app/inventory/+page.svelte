@@ -38,10 +38,10 @@
 		try {
             const [recordsData, productsData] = await Promise.all([
                 getInventoryRecordsApi(),
-                getProductsApi()
+                getProductsApi({ pageSize: 1000 })
             ]);
 			records = recordsData;
-            products = productsData;
+            products = productsData.items;
 		} catch (error) {
 			console.error(error);
             toast.error("加载数据失败");
@@ -172,8 +172,8 @@
 									<td class="p-4 align-middle font-medium">{getProductName(record.product_id)}</td>
                                     <td class="p-4 align-middle">{getProductSku(record.product_id)}</td>
 									<td class="p-4 align-middle text-right">{record.quantity}</td>
-									<td class="p-4 align-middle text-right">¥{record.unit_price.toFixed(2)}</td>
-									<td class="p-4 align-middle text-right">¥{record.total_price.toFixed(2)}</td>
+									<td class="p-4 align-middle text-right">¥{Number(record.unit_price).toFixed(2)}</td>
+									<td class="p-4 align-middle text-right">¥{Number(record.total_price).toFixed(2)}</td>
 									<td class="p-4 align-middle text-muted-foreground">{record.note || '-'}</td>
 								</tr>
 							{/each}

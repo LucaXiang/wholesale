@@ -14,6 +14,11 @@ pub struct CreateProductRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct BulkCreateProductRequest {
+    pub items: Vec<CreateProductRequest>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct UpdateProductRequest {
     pub supplier_id: Option<i64>,
     pub name: Option<String>,
@@ -21,6 +26,28 @@ pub struct UpdateProductRequest {
     pub tax_rate: Option<i32>,
     pub price: Option<Decimal>,
     pub category: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProductListRequest {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+    pub search: Option<String>,
+    pub search_key: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PaginatedProductResponse {
+    pub items: Vec<ProductResponse>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+    pub total_pages: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteProductsRequest {
+    pub ids: Vec<i64>,
 }
 
 #[derive(Debug, Serialize)]

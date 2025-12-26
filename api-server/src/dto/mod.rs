@@ -10,7 +10,10 @@ pub use suppliers::{
     PaginatedSupplierResponse, SupplierListRequest, SupplierResponse, UpdateSupplierRequest,
 };
 pub use customers::{CreateCustomerRequest, CustomerResponse, UpdateCustomerRequest};
-pub use products::{CreateProductRequest, ProductResponse, UpdateProductRequest};
+pub use products::{
+    BulkCreateProductRequest, CreateProductRequest, DeleteProductsRequest,
+    PaginatedProductResponse, ProductListRequest, ProductResponse, UpdateProductRequest,
+};
 pub use inventory_records::{
     CreateInventoryRecordRequest, InventoryRecordResponse, UpdateInventoryRecordRequest,
 };

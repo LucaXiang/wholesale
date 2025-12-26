@@ -1,6 +1,6 @@
 use crate::db::models::Product;
 use rust_decimal::Decimal;
-use sqlx::PgPool;
+use sqlx::{PgPool, QueryBuilder};
 
 pub struct ProductCreateArgs<'a> {
     pub supplier_id: i64,
@@ -33,6 +33,82 @@ impl ProductRepository {
         )
         .fetch_all(pool)
         .await
+    }
+
+    /// Get products with filters
+    pub async fn find_with_filter(
+        pool: &PgPool,
+        page: i64,
+        page_size: i64,
+        search: Option<String>,
+        search_key: Option<String>,
+    ) -> Result<(Vec<Product>, i64), sqlx::Error> {
+        let mut query_builder: QueryBuilder<sqlx::Postgres> =
+            QueryBuilder::new("SELECT * FROM products WHERE is_active = true");
+        let mut count_builder: QueryBuilder<sqlx::Postgres> =
+            QueryBuilder::new("SELECT COUNT(*) FROM products WHERE is_active = true");
+
+        if let Some(s) = search {
+            if !s.is_empty() {
+                let key = search_key.unwrap_or_else(|| "all".to_string());
+
+                if key == "all" {
+                    let term = format!("%{}%", s);
+
+                    query_builder.push(" AND (name ILIKE ");
+                    query_builder.push_bind(term.clone());
+                    query_builder.push(" OR sku ILIKE ");
+                    query_builder.push_bind(term.clone());
+                    query_builder.push(" OR category ILIKE ");
+                    query_builder.push_bind(term.clone());
+                    query_builder.push(" OR description ILIKE ");
+                    query_builder.push_bind(term.clone());
+                    query_builder.push(")");
+
+                    count_builder.push(" AND (name ILIKE ");
+                    count_builder.push_bind(term.clone());
+                    count_builder.push(" OR sku ILIKE ");
+                    count_builder.push_bind(term.clone());
+                    count_builder.push(" OR category ILIKE ");
+                    count_builder.push_bind(term.clone());
+                    count_builder.push(" OR description ILIKE ");
+                    count_builder.push_bind(term);
+                    count_builder.push(")");
+                } else {
+                    let allowed_cols = ["name", "sku", "category", "description"];
+
+                    let col = if allowed_cols.contains(&key.as_str()) {
+                        key.as_str()
+                    } else {
+                        "name"
+                    };
+
+                    query_builder.push(format!(" AND {} ILIKE ", col));
+                    count_builder.push(format!(" AND {} ILIKE ", col));
+                    query_builder.push_bind(format!("%{}%", s));
+                    count_builder.push_bind(format!("%{}%", s));
+                }
+            }
+        }
+
+        let count: i64 = count_builder.build_query_scalar().fetch_one(pool).await?;
+
+        query_builder.push(" ORDER BY created_at DESC");
+
+        if page > 0 && page_size > 0 {
+            let offset = (page - 1) * page_size;
+            query_builder.push(" LIMIT ");
+            query_builder.push_bind(page_size);
+            query_builder.push(" OFFSET ");
+            query_builder.push_bind(offset);
+        }
+
+        let products = query_builder
+            .build_query_as::<Product>()
+            .fetch_all(pool)
+            .await?;
+
+        Ok((products, count))
     }
 
     /// Get product by ID
@@ -86,6 +162,34 @@ impl ProductRepository {
         )
         .fetch_one(pool)
         .await
+    }
+
+    /// Bulk create products
+    pub async fn create_bulk(
+        pool: &PgPool,
+        products: Vec<ProductCreateArgs<'_>>,
+    ) -> Result<Vec<Product>, sqlx::Error> {
+        let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
+            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category) "
+        );
+
+        query_builder.push_values(products, |mut b, product| {
+            b.push_bind(product.supplier_id)
+                .push_bind(product.name)
+                .push_bind(product.sku)
+                .push_bind(product.description)
+                .push_bind(product.tax_rate)
+                .push_bind(product.price)
+                .push_bind(product.stock_quantity)
+                .push_bind(product.category);
+        });
+
+        query_builder.push(" RETURNING *");
+
+        query_builder
+            .build_query_as::<Product>()
+            .fetch_all(pool)
+            .await
     }
 
     /// Update product
@@ -145,6 +249,17 @@ impl ProductRepository {
         sqlx::query!("UPDATE products SET is_active = false WHERE id = $1", id)
             .execute(pool)
             .await?;
+        Ok(())
+    }
+
+    /// Bulk delete products (soft delete)
+    pub async fn delete_bulk(pool: &PgPool, ids: Vec<i64>) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE products SET is_active = false WHERE id = ANY($1)",
+            &ids
+        )
+        .execute(pool)
+        .await?;
         Ok(())
     }
 }

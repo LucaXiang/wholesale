@@ -1,18 +1,22 @@
 <script lang="ts">
     import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
-    import { Button } from "$lib/components/ui/button";
+    import * as Tooltip from "$lib/components/ui/tooltip";
+    import { Button, buttonVariants } from "$lib/components/ui/button";
     import { Ellipsis, FileDown, Upload } from "@lucide/svelte";
     import { utils, writeFile, read } from "xlsx";
     import { toast } from "svelte-sonner";
+    import { type Snippet } from "svelte";
 
     let { 
         templateData, 
         fileName = "template", 
-        onImport 
+        onImport,
+        trigger
     } = $props<{
         templateData: any[];
         fileName?: string;
         onImport: (data: any[]) => void;
+        trigger?: Snippet;
     }>();
 
     let fileInput: HTMLInputElement;
@@ -61,17 +65,33 @@
 />
 
 <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-        <Button variant="outline" size="icon">
-            <Ellipsis class="h-4 w-4" />
-        </Button>
-    </DropdownMenu.Trigger>
+    {#if trigger}
+        <DropdownMenu.Trigger>
+            {@render trigger()}
+        </DropdownMenu.Trigger>
+    {:else}
+        <Tooltip.Root>
+            <Tooltip.Trigger>
+                {#snippet child({ props })}
+                    <DropdownMenu.Trigger
+                        {...props}
+                        class={buttonVariants({ variant: "outline", size: "icon" })}
+                    >
+                        <Ellipsis class="h-4 w-4" />
+                    </DropdownMenu.Trigger>
+                {/snippet}
+            </Tooltip.Trigger>
+            <Tooltip.Content>
+                <p>导入/导出</p>
+            </Tooltip.Content>
+        </Tooltip.Root>
+    {/if}
     <DropdownMenu.Content align="end">
-        <DropdownMenu.Item onclick={handleDownloadTemplate}>
+        <DropdownMenu.Item onclick={handleDownloadTemplate} class="cursor-pointer">
             <FileDown class="mr-2 h-4 w-4" />
             下载模板
         </DropdownMenu.Item>
-        <DropdownMenu.Item onclick={handleImportClick}>
+        <DropdownMenu.Item onclick={handleImportClick} class="cursor-pointer">
             <Upload class="mr-2 h-4 w-4" />
             导入数据
         </DropdownMenu.Item>
