@@ -12,11 +12,9 @@
 		updateUserApi,
 		deleteUserApi,
 		deleteUsersBulkApi,
-		getCustomerGroupsApi,
 		type User,
 		type CreateUserRequest,
         type UpdateUserRequest,
-		type CustomerGroup
 	} from "$lib/api/client";
 	import { toast } from "svelte-sonner";
 	import DataTable from "$lib/components/custom/data-table/data-table.svelte";
@@ -92,9 +90,6 @@
 	let userToDelete = $state<User | null>(null);
 	let isDeleting = $state(false);
 
-	// Customer Groups for display
-	let customerGroups = $state<CustomerGroup[]>([]);
-
 	// Define columns
 	const columns = [
 		{
@@ -111,16 +106,6 @@
 			key: "username",
 			title: "用户名",
 			value: (v: User) => v.username,
-			sortable: true,
-		},
-		{
-			key: "customer_group_id",
-			title: "客户组",
-			value: (v: User) => {
-				if (!v.customer_group_id) return "-";
-				const group = customerGroups.find(g => g.id === v.customer_group_id);
-				return group ? group.name : `#${v.customer_group_id}`;
-			},
 			sortable: true,
 		},
 		{
@@ -246,12 +231,6 @@
     }
 
 	onMount(async () => {
-		// Load customer groups for display
-		try {
-			customerGroups = await getCustomerGroupsApi();
-		} catch (error) {
-			console.error('Failed to load customer groups:', error);
-		}
 		// Initial load
 		tableState.load();
 	});

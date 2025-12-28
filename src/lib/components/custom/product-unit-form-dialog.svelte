@@ -27,6 +27,7 @@
 
 	let formDataWithExtra = $derived(initialData ? {
 		...initialData,
+		tier_prices: initialData.tier_prices ?? [],
 		product_id: productId
 	} : null);
 
@@ -59,7 +60,11 @@
 			price_multiplier: z.coerce.number().positive("价格系数必须大于0").optional(),
 			is_purchasable: z.boolean().optional(),
 			is_salable: z.boolean().optional(),
-			is_default: z.boolean().optional()
+			is_default: z.boolean().optional(),
+            tier_prices: z.array(z.object({
+                min_quantity: z.number().int().positive("最小数量必须大于0"),
+                price: z.number().nonnegative("价格不能为负数")
+            })).optional()
 		}),
 		tabs: [
 			{
@@ -132,13 +137,6 @@
 						label: "可销售",
 						type: "switch",
 						description: "该单位是否可用于销售"
-					},
-					{
-						name: "is_default",
-						label: "默认单位",
-						type: "switch",
-						description: "设为该产品的默认显示单位",
-						disabled: initialData?.is_default
 					}
 				]
 			},

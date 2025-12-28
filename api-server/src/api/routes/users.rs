@@ -108,14 +108,8 @@ pub async fn create(
     let permissions = serde_json::to_value(payload.permissions.unwrap_or_default())
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
-    let user = UserRepository::create(
-        &pool,
-        &payload.username,
-        &password_hash,
-        &permissions,
-        payload.customer_group_id,
-    )
-    .await?;
+    let user =
+        UserRepository::create(&pool, &payload.username, &password_hash, &permissions).await?;
 
     Ok(Json(UserResponse::from(user)))
 }
@@ -146,11 +140,6 @@ pub async fn update(
             .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
         user = UserRepository::update_permissions(&pool, id, &perms_json).await?;
-    }
-
-    // Update customer group if provided (including explicit null to remove group)
-    if payload.customer_group_id.is_some() {
-        user = UserRepository::update_customer_group(&pool, id, payload.customer_group_id).await?;
     }
 
     Ok(Json(UserResponse::from(user)))

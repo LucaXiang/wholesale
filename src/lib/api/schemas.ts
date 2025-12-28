@@ -191,7 +191,7 @@ export const ProductUnitSchema = z.object({
 	is_active: z.boolean(),
 	created_at: z.string(),
 	updated_at: z.string(),
-	tier_prices: z.array(TierPriceSchema).optional(),
+	tier_prices: z.array(TierPriceSchema).nullable().optional(),
 });
 
 export type ProductUnit = z.infer<typeof ProductUnitSchema>;
@@ -396,7 +396,6 @@ export const UserSchema = z.object({
 	id: z.number().int().positive(),
 	username: z.string().min(1),
 	permissions: z.array(z.string()),
-	customer_group_id: z.union([z.number().int().positive(), z.null()]).optional(),
 	created_at: DateTimeSchema,
 	updated_at: DateTimeSchema,
 });
@@ -407,7 +406,6 @@ export const CreateUserRequestSchema = z.object({
 	username: z.string().min(1).max(100),
 	password: z.string().min(6),
 	permissions: z.array(z.string()).optional(),
-	customer_group_id: z.union([z.number().int().positive(), z.null()]).optional(),
 });
 
 export type CreateUserRequest = z.infer<typeof CreateUserRequestSchema>;
@@ -415,7 +413,6 @@ export type CreateUserRequest = z.infer<typeof CreateUserRequestSchema>;
 export const UpdateUserRequestSchema = z.object({
 	password: z.string().min(6).optional(),
 	permissions: z.array(z.string()).optional(),
-	customer_group_id: z.union([z.number().int().positive(), z.null()]).optional(),
 });
 
 export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;

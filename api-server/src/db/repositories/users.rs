@@ -60,17 +60,17 @@ impl SearchableRepository for UserRepository {
 
         // Add ordering
         if let Some(sort_by) = sort_by {
-             // Basic SQL injection protection: only allow alphanumeric and underscore
-             if sort_by.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                 query_builder.push(format!(" ORDER BY {} ", sort_by));
-                 if sort_order.unwrap_or(1) == 1 {
-                     query_builder.push(" ASC");
-                 } else {
-                     query_builder.push(" DESC");
-                 }
-             } else {
-                 query_builder.push(" ORDER BY created_at DESC");
-             }
+            // Basic SQL injection protection: only allow alphanumeric and underscore
+            if sort_by.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                query_builder.push(format!(" ORDER BY {} ", sort_by));
+                if sort_order.unwrap_or(1) == 1 {
+                    query_builder.push(" ASC");
+                } else {
+                    query_builder.push(" DESC");
+                }
+            } else {
+                query_builder.push(" ORDER BY created_at DESC");
+            }
         } else {
             query_builder.push(" ORDER BY created_at DESC");
         }
@@ -99,7 +99,7 @@ impl UserRepository {
         username: &str,
     ) -> Result<Option<User>, sqlx::Error> {
         sqlx::query_as::<_, User>(
-            "SELECT id, username, password_hash, permissions, customer_group_id, created_at, updated_at
+            "SELECT id, username, password_hash, permissions, created_at, updated_at
              FROM users
              WHERE username = $1",
         )
@@ -111,7 +111,7 @@ impl UserRepository {
     /// Find user by ID
     pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<User>, sqlx::Error> {
         sqlx::query_as::<_, User>(
-            "SELECT id, username, password_hash, permissions, customer_group_id, created_at, updated_at
+            "SELECT id, username, password_hash, permissions, created_at, updated_at
              FROM users
              WHERE id = $1",
         )
@@ -126,17 +126,15 @@ impl UserRepository {
         username: &str,
         password_hash: &str,
         permissions: &serde_json::Value,
-        customer_group_id: Option<i64>,
     ) -> Result<User, sqlx::Error> {
         sqlx::query_as::<_, User>(
-            "INSERT INTO users (username, password_hash, permissions, customer_group_id)
-             VALUES ($1, $2, $3, $4)
-             RETURNING id, username, password_hash, permissions, customer_group_id, created_at, updated_at",
+            "INSERT INTO users (username, password_hash, permissions)
+             VALUES ($1, $2, $3)
+             RETURNING id, username, password_hash, permissions, created_at, updated_at",
         )
         .bind(username)
         .bind(password_hash)
         .bind(permissions)
-        .bind(customer_group_id)
         .fetch_one(pool)
         .await
     }
@@ -151,7 +149,7 @@ impl UserRepository {
             "UPDATE users
              SET permissions = $1, updated_at = NOW()
              WHERE id = $2
-             RETURNING id, username, password_hash, permissions, customer_group_id, created_at, updated_at",
+             RETURNING id, username, password_hash, permissions, created_at, updated_at",
         )
         .bind(permissions)
         .bind(id)
@@ -169,27 +167,9 @@ impl UserRepository {
             "UPDATE users
              SET password_hash = $1, updated_at = NOW()
              WHERE id = $2
-             RETURNING id, username, password_hash, permissions, customer_group_id, created_at, updated_at",
+             RETURNING id, username, password_hash, permissions, created_at, updated_at",
         )
         .bind(password_hash)
-        .bind(id)
-        .fetch_one(pool)
-        .await
-    }
-
-    /// Update user customer group
-    pub async fn update_customer_group(
-        pool: &PgPool,
-        id: i64,
-        customer_group_id: Option<i64>,
-    ) -> Result<User, sqlx::Error> {
-        sqlx::query_as::<_, User>(
-            "UPDATE users
-             SET customer_group_id = $1, updated_at = NOW()
-             WHERE id = $2
-             RETURNING id, username, password_hash, permissions, customer_group_id, created_at, updated_at",
-        )
-        .bind(customer_group_id)
         .bind(id)
         .fetch_one(pool)
         .await

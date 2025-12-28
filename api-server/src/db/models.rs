@@ -10,7 +10,7 @@ pub struct User {
     #[serde(skip_serializing)]
     pub password_hash: String,
     pub permissions: serde_json::Value,
-    pub customer_group_id: Option<i64>,
+    // customer_group_id removed
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

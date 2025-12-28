@@ -14,7 +14,9 @@ echo ""
 # 加载环境变量
 if [ -f "$API_DIR/.env" ]; then
     echo "✅ Loading environment from $API_DIR/.env"
-    export $(cat "$API_DIR/.env" | grep -v '^#' | xargs)
+    set -a
+    source "$API_DIR/.env"
+    set +a
 else
     echo "⚠️  No .env file found, using defaults"
 fi

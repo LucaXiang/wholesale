@@ -177,16 +177,9 @@ pub async fn update_product_unit(
     check_permission(&claims, "products:update")?;
 
     // Check if unit exists
-    let existing_unit = ProductUnitRepository::find_by_id(&pool, id)
+    let _existing_unit = ProductUnitRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound("Product unit not found".to_string()))?;
-
-    // Prevent modification of default (system-generated) product unit
-    if existing_unit.is_default {
-        return Err(ApiError::BadRequest(
-            "Cannot modify the default product unit. This unit is automatically managed by the system.".to_string(),
-        ));
-    }
 
     // Check for duplicate barcode if provided and changed
     if let Some(ref barcode) = req.barcode {
