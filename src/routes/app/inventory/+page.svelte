@@ -10,14 +10,19 @@
 		getInventoryRecordsApi,
 		createInventoryRecordApi,
         getProductsApi,
+        getProductUnitsApi,
 		type InventoryRecord,
         type Product,
+        type ProductUnit,
 		type CreateInventoryRecordRequest
 	} from "$lib/api/client";
     import { toast } from "svelte-sonner";
     import DataTable from "$lib/components/custom/data-table/data-table.svelte";
     import { TableState } from "$lib/components/custom/data-table/table-state.svelte";
     import { page } from "$app/state";
+    import ComboboxPicker from "$lib/components/custom/combobox-picker.svelte";
+    import * as Select from "$lib/components/ui/select";
+    import type { FieldOption } from "$lib/types/form";
 
     let products = $state<Product[]>([]);
 	let isLoading = $state(false);
@@ -33,6 +38,89 @@
 		total_price: 0,
 		note: ""
 	});
+
+    // Unit Logic
+    let productUnits = $state<ProductUnit[]>([]);
+    let selectedUnitId = $state<string>("base");
+    let inputQuantity = $state(1);
+    let inputUnitPrice = $state(0);
+    
+    // Derived state for unit conversion
+    let selectedProduct = $derived(products.find(p => p.id === formData.product_id));
+    let conversionFactor = $derived.by(() => {
+        if (selectedUnitId === "base") return 1;
+        const unit = productUnits.find(u => u.id.toString() === selectedUnitId);
+        return unit ? parseFloat(unit.conversion_factor) : 1;
+    });
+
+    let unitOptions = $derived.by(() => {
+        const options: { value: string; label: string }[] = [];
+        if (selectedProduct) {
+            options.push({ value: "base", label: `${selectedProduct.base_unit} (基础单位)` });
+        }
+        productUnits.forEach(u => {
+            options.push({ 
+                value: u.id.toString(), 
+                label: `${u.unit_name} (1${u.unit_name}=${parseFloat(u.conversion_factor)}${selectedProduct?.base_unit || ''})` 
+            });
+        });
+        return options;
+    });
+
+    // Load products for combobox
+    async function loadProductOptions(query: string): Promise<FieldOption[]> {
+        try {
+            const res = await getProductsApi({ search: query, pageSize: 20 });
+            // Update local products cache so we can find the selected product object later
+            const newProducts = res.items.filter(p => !products.find(existing => existing.id === p.id));
+            if (newProducts.length > 0) {
+                products = [...products, ...newProducts];
+            }
+            
+            return res.items.map(p => ({
+                label: `${p.name} (${p.sku})`,
+                value: p.id,
+                description: `库存: ${p.stock_quantity} ${p.base_unit}`
+            }));
+        } catch (e) {
+            console.error(e);
+            return [];
+        }
+    }
+
+    // Watch product selection to fetch units
+    $effect(() => {
+        if (formData.product_id) {
+            loadUnits(formData.product_id);
+        } else {
+            productUnits = [];
+            selectedUnitId = "base";
+        }
+    });
+
+    async function loadUnits(productId: number) {
+        try {
+            productUnits = await getProductUnitsApi(productId);
+            // Reset to base unit when product changes
+            selectedUnitId = "base";
+        } catch (e) {
+            console.error("Failed to load units", e);
+        }
+    }
+
+    function updateCalculations() {
+        // Update total price based on input quantity and unit price
+        // Total Price = Input Quantity * Input Unit Price
+        formData.total_price = inputQuantity * inputUnitPrice;
+        
+        // Update form data for API (base units)
+        formData.quantity = inputQuantity * conversionFactor;
+        
+        // Unit price in base unit = Input Unit Price / Conversion Factor
+        if (conversionFactor > 0) {
+            formData.unit_price = inputUnitPrice / conversionFactor;
+        }
+    }
 
     // Initialize Table State
     let tableState = $derived(new TableState<InventoryRecord>({
@@ -246,24 +334,46 @@
             <div class="grid grid-cols-4 items-center gap-4">
 				<Label for="product" class="text-right">商品 *</Label>
                 <div class="col-span-3">
-                    <select 
-                        id="product" 
+                    <ComboboxPicker
                         bind:value={formData.product_id}
-                        class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        {#each products as product}
-                            <option value={product.id}>{product.name} ({product.sku}) - 当前库存: {product.stock_quantity}</option>
-                        {/each}
-                    </select>
+                        loadOptions={loadProductOptions}
+                        placeholder="搜索选择商品..."
+                        className="w-full"
+                    />
+                </div>
+			</div>
+            <div class="grid grid-cols-4 items-center gap-4">
+				<Label for="unit" class="text-right">单位</Label>
+                <div class="col-span-3">
+                    <Select.Root type="single" bind:value={selectedUnitId} onValueChange={(v) => {
+                        selectedUnitId = v;
+                        updateCalculations();
+                    }}>
+                        <Select.Trigger class="w-full">
+                            {unitOptions.find(o => o.value === selectedUnitId)?.label || "选择单位"}
+                        </Select.Trigger>
+                        <Select.Content>
+                            {#each unitOptions as option}
+                                <Select.Item value={option.value} label={option.label}>
+                                    {option.label}
+                                </Select.Item>
+                            {/each}
+                        </Select.Content>
+                    </Select.Root>
                 </div>
 			</div>
 			<div class="grid grid-cols-4 items-center gap-4">
 				<Label for="quantity" class="text-right">数量 *</Label>
-				<Input id="quantity" type="number" min="1" bind:value={formData.quantity} oninput={updateTotalPrice} class="col-span-3" />
+				<Input id="quantity" type="number" min="1" bind:value={inputQuantity} oninput={updateCalculations} class="col-span-3" />
 			</div>
 			<div class="grid grid-cols-4 items-center gap-4">
 				<Label for="unit_price" class="text-right">单价</Label>
-				<Input id="unit_price" type="number" step="0.01" bind:value={formData.unit_price} oninput={updateTotalPrice} class="col-span-3" />
+				<Input id="unit_price" type="number" step="0.01" bind:value={inputUnitPrice} oninput={updateCalculations} class="col-span-3" />
+                <div class="col-span-4 text-right text-xs text-muted-foreground">
+                    {#if conversionFactor > 1}
+                        折合基础单价: ¥{(inputUnitPrice / conversionFactor).toFixed(2)}
+                    {/if}
+                </div>
 			</div>
             <div class="grid grid-cols-4 items-center gap-4">
 				<Label for="total_price" class="text-right">总价</Label>

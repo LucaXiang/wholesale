@@ -80,7 +80,7 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-[500px]">
+	<Dialog.Content class="sm:max-w-125">
 		<Dialog.Header>
 			<Dialog.Title>管理标签</Dialog.Title>
 			{#if productUnit}
@@ -103,13 +103,13 @@
 						<div class="flex flex-wrap gap-2">
 							{#each currentTags as tag (tag.id)}
 								<Badge
-									style="background-color: {tag.color}; color: white;"
-									class="cursor-pointer hover:opacity-80 transition-opacity"
+									style="background-color: {tag.color}20; color: {tag.color}; border-color: {tag.color}40;"
+									class="cursor-pointer hover:opacity-80 transition-opacity border"
 								>
 									{tag.name}
 									<button
 										onclick={() => handleToggleTag(tag)}
-										class="ml-1.5 hover:bg-white/20 rounded-sm p-0.5"
+										class="ml-1.5 hover:bg-black/10 rounded-sm p-0.5"
 										type="button"
 									>
 										<X class="h-3 w-3" />
@@ -135,8 +135,8 @@
 								{#each availableTags as tag (tag.id)}
 									{#if !isTagSelected(tag.id)}
 										<Badge
-											style="background-color: {tag.color}; color: white;"
-											class="cursor-pointer hover:opacity-80 transition-opacity"
+											style="background-color: {tag.color}20; color: {tag.color}; border-color: {tag.color}40;"
+											class="cursor-pointer hover:opacity-80 transition-opacity border"
 											onclick={() => handleToggleTag(tag)}
 										>
 											<Plus class="h-3 w-3 mr-1" />

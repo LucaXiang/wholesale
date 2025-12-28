@@ -14,9 +14,12 @@ echo ""
 # 加载环境变量
 if [ -f "$API_DIR/.env" ]; then
     echo "✅ Loading environment from $API_DIR/.env"
+    # Create a temporary file with comments removed to avoid export errors
+    grep -v '^\s*#' "$API_DIR/.env" | grep -v '^\s*$' > "$API_DIR/.env.tmp"
     set -a
-    source "$API_DIR/.env"
+    source "$API_DIR/.env.tmp"
     set +a
+    rm "$API_DIR/.env.tmp"
 else
     echo "⚠️  No .env file found, using defaults"
 fi

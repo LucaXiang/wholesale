@@ -3,12 +3,11 @@
 		Search,
 		Shield,
 		User,
-		CheckCircle,
+		CircleCheck,
 		ChevronRight,
-		Filter,
+		ListFilter,
 		ArrowRight,
-		Info,
-		AlertCircle,
+		CircleAlert,
 		Calculator,
 		Package,
 		Tag as TagIcon,
@@ -19,10 +18,8 @@
 	import * as Select from '$lib/components/ui/select';
 	import {
 		getProductsApi,
-		getProductApi,
 		getProductUnitsApi,
 		getProductUnitByBarcodeApi,
-		calculatePriceDetailedApi,
 		getCustomersApi,
 		getCustomerGroupsApi,
 		getTierPricesApi,
@@ -34,7 +31,6 @@
 		type CustomerGroup,
 		type TierPrice,
 		type PricingRule,
-		type DetailedPriceCalculationResponse,
 		type Tag
 	} from '$lib/api/client';
 	import { toast } from 'svelte-sonner';
@@ -64,7 +60,6 @@
 	let groups = $state<CustomerGroup[]>([]);
 	let customers = $state<Customer[]>([]);
 	let pricingModifiers = $state<PricingRule[]>([]);
-	let selectedProduct = $state<ProductWithRelations | null>(null);
 	let selectedProductUnit = $state<ProductUnit | null>(null);
 	let allTierPrices = $state<TierPrice[]>([]);
 	let productUnits = $state<ProductUnit[]>([]);
@@ -166,7 +161,6 @@
 
 	function calculateAnalysisPrice(
 		product: ProductWithRelations,
-		productUnit: ProductUnit,
 		basePrice: number,
 		targetType: 'group' | 'user',
 		targetId: number
@@ -402,7 +396,6 @@
 						base: basePrice,
 						...calculateAnalysisPrice(
 							selectedAnalysisProduct,
-							selectedProductUnit,
 							basePrice,
 							'group',
 							analysisSelectedGroupId
@@ -413,7 +406,6 @@
 						base: parseFloat(t.price),
 						...calculateAnalysisPrice(
 							selectedAnalysisProduct!,
-							selectedProductUnit!,
 							parseFloat(t.price),
 							'group',
 							analysisSelectedGroupId!
@@ -437,7 +429,6 @@
 						base: basePrice,
 						...calculateAnalysisPrice(
 							selectedAnalysisProduct,
-							selectedProductUnit,
 							basePrice,
 							'user',
 							analysisSelectedUserId
@@ -448,7 +439,6 @@
 						base: parseFloat(t.price),
 						...calculateAnalysisPrice(
 							selectedAnalysisProduct!,
-							selectedProductUnit!,
 							parseFloat(t.price),
 							'user',
 							analysisSelectedUserId!
@@ -487,7 +477,6 @@
 			analysisMode === 'group' ? analysisSelectedGroupId : analysisSelectedUserId;
 		const res = calculateAnalysisPrice(
 			selectedAnalysisProduct,
-			selectedProductUnit,
 			applicableBasePrice,
 			analysisMode === 'group' ? 'group' : 'user',
 			targetId!
@@ -549,7 +538,6 @@
 			}
 
 			analysisProductId = p.id;
-			selectedProduct = p;
 			selectedProductUnit = pu;
 			isAnalysisSelectorOpen = false;
 
@@ -613,8 +601,8 @@
 
 			<!-- Unit Selector -->
 			<div class="flex-1 w-full">
-				<label class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-1 block"
-					>选择规格</label
+				<div class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-1 block"
+					>选择规格</div
 				>
 				<Select.Root
 					type="single"
@@ -627,7 +615,7 @@
 				>
 					<Select.Trigger class="w-full">
 						{#if selectedProductUnit}
-							{selectedProductUnit.unit_name} (换算率: {selectedProductUnit.conversion_factor}, 系数: {selectedProductUnit.price_multiplier})
+							{selectedProductUnit.unit_name} (换算率: {parseFloat(selectedProductUnit.conversion_factor).toFixed(2)}, 系数: {parseFloat(selectedProductUnit.price_multiplier).toFixed(2)})
 						{:else}
 							<span class="text-gray-400">请选择规格...</span>
 						{/if}
@@ -638,7 +626,7 @@
 								<div class="flex flex-col">
 									<span class="font-medium">{unit.unit_name}</span>
 									<span class="text-xs text-muted-foreground">
-										换算率: {unit.conversion_factor} | 系数: {unit.price_multiplier}
+										换算率: {parseFloat(unit.conversion_factor).toFixed(2)} | 系数: {parseFloat(unit.price_multiplier).toFixed(2)}
 										{#if unit.barcode}| 条形码: {unit.barcode}{/if}
 									</span>
 								</div>
@@ -707,7 +695,7 @@
 					class="p-4 border-b border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-gray-50/50 dark:bg-gray-900/50"
 				>
 					<h3 class="font-bold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-						<Filter size={18} class="text-blue-500" />
+						<ListFilter size={18} class="text-blue-500" />
 						规则全览
 					</h3>
 
@@ -739,7 +727,7 @@
 					<!-- Product Information Card -->
 					<div class="px-4 pt-4">
 						<div
-							class="bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 rounded-xl p-6 border border-blue-100 dark:border-blue-900"
+							class="bg-linear-to-br from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 rounded-xl p-6 border border-blue-100 dark:border-blue-900"
 						>
 							<div class="flex items-center gap-2 mb-4">
 								<Package size={20} class="text-blue-600 dark:text-blue-400" />
@@ -791,13 +779,19 @@
 								<div>
 									<div class="text-xs text-gray-500 dark:text-gray-400 mb-1">换算率</div>
 									<div class="font-medium text-gray-800 dark:text-gray-200">
-										{selectedProductUnit.conversion_factor}
+										{parseFloat(selectedProductUnit.conversion_factor).toFixed(2)}
 									</div>
 								</div>
 								<div>
 									<div class="text-xs text-gray-500 dark:text-gray-400 mb-1">价格系数</div>
 									<div class="font-medium text-gray-800 dark:text-gray-200">
-										{selectedProductUnit.price_multiplier}
+										{parseFloat(selectedProductUnit.price_multiplier).toFixed(2)}
+									</div>
+								</div>
+								<div>
+									<div class="text-xs text-gray-500 dark:text-gray-400 mb-1">标准规格价</div>
+									<div class="font-bold text-lg text-purple-600 dark:text-purple-400">
+										¥{(parseFloat(selectedAnalysisProduct.price) * parseFloat(selectedProductUnit.conversion_factor) * parseFloat(selectedProductUnit.price_multiplier)).toFixed(2)}
 									</div>
 								</div>
 								{#if selectedProductUnit.barcode}
@@ -816,7 +810,7 @@
 					{#if allTierPrices.length > 0}
 						<div class="px-4 pt-4">
 							<div
-								class="bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-950 dark:to-emerald-950 rounded-xl p-6 border border-green-100 dark:border-green-900"
+								class="bg-linear-to-br from-green-50 to-emerald-50 dark:from-green-950 dark:to-emerald-950 rounded-xl p-6 border border-green-100 dark:border-green-900"
 							>
 								<div class="flex items-center gap-2 mb-4">
 									<DollarSign size={20} class="text-green-600 dark:text-green-400" />
@@ -858,7 +852,7 @@
 					{#if productUnitTags.length > 0}
 						<div class="px-4 pt-4">
 							<div
-								class="bg-gradient-to-br from-purple-50 to-pink-50 dark:from-purple-950 dark:to-pink-950 rounded-xl p-6 border border-purple-100 dark:border-purple-900"
+								class="bg-linear-to-br from-purple-50 to-pink-50 dark:from-purple-950 dark:to-pink-950 rounded-xl p-6 border border-purple-100 dark:border-purple-900"
 							>
 								<div class="flex items-center gap-2 mb-4">
 									<TagIcon size={20} class="text-purple-600 dark:text-purple-400" />
@@ -931,7 +925,7 @@
 													: 'text-green-600 font-bold'}
 											>
 												{parseFloat(rule.modifier_value) > 0 ? '加价' : '折扣'}
-												{Math.abs(parseFloat(rule.modifier_value))}%
+												{Math.abs(parseFloat(rule.modifier_value)).toFixed(2)}%
 											</span>
 										{:else}
 											<span
@@ -941,7 +935,7 @@
 											>
 												{parseFloat(rule.modifier_value) > 0 ? '加价' : '优惠'} ¥{Math.abs(
 													parseFloat(rule.modifier_value)
-												)}
+												).toFixed(2)}
 											</span>
 										{/if}
 									</td>
@@ -950,13 +944,13 @@
 									</td>
 									<td class="px-4 py-3 text-center">
 										{#if rule.is_active}
-											<CheckCircle size={16} class="inline text-green-500" />
+											<CircleCheck size={16} class="inline text-green-500" />
 										{:else}
 											<span class="text-gray-300 dark:text-gray-600">禁用</span>
 										{/if}
 									</td>
 									<td class="px-4 py-3 text-center">
-										<CheckCircle size={16} class="inline text-blue-500" />
+										<CircleCheck size={16} class="inline text-blue-500" />
 									</td>
 								</tr>
 							{/each}
@@ -1033,6 +1027,7 @@
 
 						{#if analysisSingleTargetResult()}
 							{@const targetResult = analysisSingleTargetResult()!}
+							{@const standardPrice = parseFloat(selectedAnalysisProduct!.price) * parseFloat(selectedProductUnit!.conversion_factor) * parseFloat(selectedProductUnit!.price_multiplier)}
 							<div
 								class="bg-slate-50 dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-700"
 							>
@@ -1041,14 +1036,15 @@
 									价格计算详情
 								</h4>
 								<div class="space-y-4">
-									{#each targetResult.scenarios as scenario, idx}
-										<div
-											class="bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm relative overflow-hidden"
+									{#each targetResult.scenarios as scenario}
+										<button
+											class="w-full text-left bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm relative overflow-hidden transition hover:shadow-md hover:border-blue-200 cursor-pointer"
+											onclick={() => calculatorQty = scenario.qty}
 										>
 											<div class="flex justify-between items-start mb-2">
 												<div>
 													<div class="text-sm font-medium text-gray-500 mb-1">
-														场景 {idx + 1}: 购买数量 {scenario.qty}
+														购买数量 ≥ {scenario.qty}
 													</div>
 													<div class="text-2xl font-bold text-slate-800 dark:text-slate-200">
 														¥{scenario.price.toFixed(2)}
@@ -1070,7 +1066,7 @@
 
 											<div class="space-y-2 text-sm">
 												<div class="flex justify-between text-gray-600 dark:text-gray-400">
-													<span>基础价 (Base):</span>
+													<span>适用基础价:</span>
 													<span>¥{scenario.base.toFixed(2)}</span>
 												</div>
 												{#if scenario.rule}
@@ -1078,23 +1074,29 @@
 														class="flex justify-between items-center text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950 p-2 rounded"
 													>
 														<span class="flex items-center gap-1">
-															<CheckCircle size={14} />
-															应用规则: {scenario.rule.name}
+															<CircleCheck size={14} />
+															{scenario.rule.name}
 														</span>
 														<span class="font-bold">
 															{#if scenario.rule.modifier_type === 'PERCENTAGE'}
-																{parseFloat(scenario.rule.modifier_value) > 0 ? '加价' : '折扣'}
-																{Math.abs(parseFloat(scenario.rule.modifier_value))}%
+																{parseFloat(scenario.rule.modifier_value) > 0 ? '+' : ''}{parseFloat(scenario.rule.modifier_value).toFixed(2)}%
 															{:else}
-																{parseFloat(scenario.rule.modifier_value) > 0 ? '加价' : '优惠'} ¥{Math.abs(
-																	parseFloat(scenario.rule.modifier_value)
-																)}
+																{parseFloat(scenario.rule.modifier_value) > 0 ? '+' : ''}¥{parseFloat(scenario.rule.modifier_value).toFixed(2)}
 															{/if}
 														</span>
 													</div>
 												{/if}
 											</div>
-										</div>
+
+											{#if scenario.price < standardPrice}
+												<div class="mt-3 pt-2 border-t border-dashed border-gray-100 dark:border-gray-700 flex justify-between items-center text-xs">
+													<span class="text-gray-400">对比标准价 (¥{standardPrice.toFixed(2)})</span>
+													<span class="font-bold text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/30 px-2 py-0.5 rounded border border-green-100 dark:border-green-800">
+														省 {((1 - scenario.price / standardPrice) * 100).toFixed(2)}%
+													</span>
+												</div>
+											{/if}
+										</button>
 									{/each}
 								</div>
 
@@ -1104,7 +1106,7 @@
 										class="mt-4 bg-white dark:bg-gray-800 p-4 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm"
 									>
 										<div class="text-sm font-bold text-gray-500 mb-3 flex items-center gap-2">
-											<AlertCircle size={16} />
+											<CircleAlert size={16} />
 											被覆盖的规则 (低优先级)
 										</div>
 										<div class="space-y-2">
@@ -1125,11 +1127,11 @@
 													<div class="line-through">
 														{#if rule.modifier_type === 'PERCENTAGE'}
 															{parseFloat(rule.modifier_value) > 0 ? '加价' : '折扣'}
-															{Math.abs(parseFloat(rule.modifier_value))}%
+															{Math.abs(parseFloat(rule.modifier_value)).toFixed(2)}%
 														{:else}
 															{parseFloat(rule.modifier_value) > 0 ? '加价' : '优惠'} ¥{Math.abs(
 																parseFloat(rule.modifier_value)
-															)}
+															).toFixed(2)}
 														{/if}
 													</div>
 												</div>
@@ -1162,32 +1164,94 @@
 								</div>
 
 								{#if calcResult}
-									<div class="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-3">
-										<div class="flex justify-between text-sm">
-											<span class="text-gray-500 dark:text-gray-400">适用基础单价:</span>
-											<span class="font-medium">¥{calcResult.baseUsed.toFixed(2)}</span>
-										</div>
-										<div class="flex justify-between text-sm">
-											<span class="text-gray-500 dark:text-gray-400">规则调整:</span>
-											{#if calcResult.ruleApplied}
-												<span class="text-blue-600 dark:text-blue-400 font-medium"
-													>{calcResult.ruleApplied.name}</span
-												>
-											{:else}
-												<span class="text-gray-400">无</span>
-											{/if}
-										</div>
-										<div class="flex justify-between text-sm">
-											<span class="text-gray-500 dark:text-gray-400">最终单价:</span>
-											<span class="font-bold text-gray-800 dark:text-gray-200"
-												>¥{calcResult.unitPrice.toFixed(2)}</span
-											>
+									<div class="pt-4 border-t border-gray-200 dark:border-gray-700 space-y-4">
+										<!-- Price Breakdown Visualization -->
+										<div class="space-y-3 relative">
+											<!-- Step 1: Base Unit Price -->
+											<div class="flex items-start gap-3 relative z-10">
+												<div class="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500 border border-gray-200 dark:border-gray-700 shrink-0 text-xs font-bold">1</div>
+												<div class="flex-1">
+													<div class="text-xs text-gray-500 uppercase font-bold mb-1">标准规格价</div>
+													<div class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-2 rounded text-sm">
+														<div class="flex justify-between items-center mb-1">
+															<span class="text-gray-600 dark:text-gray-400">基础单价</span>
+															<span>¥{(parseFloat(selectedAnalysisProduct!.price) * parseFloat(selectedProductUnit!.conversion_factor) * parseFloat(selectedProductUnit!.price_multiplier)).toFixed(2)}</span>
+													</div>
+													<div class="text-xs text-gray-400 dark:text-gray-500 mt-1">
+														= ¥{parseFloat(selectedAnalysisProduct!.price).toFixed(2)} × {parseFloat(selectedProductUnit!.conversion_factor).toFixed(2)} (换算) × {parseFloat(selectedProductUnit!.price_multiplier).toFixed(2)} (系数)
+													</div>
+													</div>
+												</div>
+											</div>
+											
+											<div class="absolute left-4 top-8 bottom-8 w-0.5 bg-gray-200 dark:bg-gray-700 z-0"></div>
+
+											<!-- Step 2: Quantity/Tier Adjustment -->
+											<div class="flex items-start gap-3 relative z-10">
+												<div class="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900 flex items-center justify-center text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shrink-0 text-xs font-bold">2</div>
+												<div class="flex-1">
+													<div class="text-xs text-blue-600 dark:text-blue-400 uppercase font-bold mb-1">数量阶梯</div>
+													<div class="bg-blue-50 dark:bg-blue-900/30 border border-blue-100 dark:border-blue-800 p-2 rounded text-sm">
+														<div class="flex justify-between items-center mb-1">
+															<span class="text-blue-800 dark:text-blue-200">适用单价</span>
+															<span class="font-bold text-blue-700 dark:text-blue-300">¥{calcResult.baseUsed.toFixed(2)}</span>
+														</div>
+														<div class="text-xs text-blue-600 dark:text-blue-400">
+															{#if Math.abs(calcResult.baseUsed - (parseFloat(selectedAnalysisProduct!.price) * parseFloat(selectedProductUnit!.conversion_factor) * parseFloat(selectedProductUnit!.price_multiplier))) > 0.01}
+																<span class="flex items-center gap-1">
+																	<CircleCheck size={10} />
+																	已应用阶梯优惠 (数量 ≥ {allTierPrices.sort((a,b)=>b.min_quantity-a.min_quantity).find(t=>calculatorQty>=t.min_quantity)?.min_quantity})
+																</span>
+															{:else}
+																未达到阶梯优惠门槛
+															{/if}
+														</div>
+													</div>
+												</div>
+											</div>
+
+											<div class="absolute left-4 top-24 -bottom-2.5 w-0.5 bg-gray-200 dark:bg-gray-700 z-0"></div>
+
+											<!-- Step 3: Rule Adjustment -->
+											<div class="flex items-start gap-3 relative z-10">
+												<div class="w-8 h-8 rounded-full bg-purple-100 dark:bg-purple-900 flex items-center justify-center text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800 shrink-0 text-xs font-bold">3</div>
+												<div class="flex-1">
+													<div class="text-xs text-purple-600 dark:text-purple-400 uppercase font-bold mb-1">规则修正</div>
+													<div class="bg-purple-50 dark:bg-purple-900/30 border border-purple-100 dark:border-purple-800 p-2 rounded text-sm">
+														{#if calcResult.ruleApplied}
+															<div class="flex justify-between items-center mb-1">
+																<span class="text-purple-800 dark:text-purple-200">{calcResult.ruleApplied.name}</span>
+																<span class="font-bold text-purple-700 dark:text-purple-300">
+																	{#if calcResult.ruleApplied.modifier_type === 'PERCENTAGE'}
+																		{parseFloat(calcResult.ruleApplied.modifier_value) > 0 ? '+' : ''}{parseFloat(calcResult.ruleApplied.modifier_value).toFixed(2)}%
+																	{:else}
+																		{parseFloat(calcResult.ruleApplied.modifier_value) > 0 ? '+' : ''}¥{parseFloat(calcResult.ruleApplied.modifier_value).toFixed(2)}
+																	{/if}
+																</span>
+															</div>
+															<div class="text-xs text-purple-600 dark:text-purple-400">
+																{calcResult.ruleApplied.target_type === 'CUSTOMER' ? '特定用户规则' : '客户组规则'} (优先级: {getPriorityScore(calcResult.ruleApplied)})
+															</div>
+														{:else}
+															<div class="text-gray-400 italic">无适用规则</div>
+														{/if}
+													</div>
+												</div>
+											</div>
 										</div>
 
-										<div class="bg-blue-600 text-white p-4 rounded-xl shadow-lg mt-4">
-											<div class="text-blue-100 text-xs mb-1">总计金额</div>
-											<div class="text-3xl font-bold">
-												¥{calcResult.totalPrice.toFixed(2)}
+										<div class="mt-6 pt-4 border-t border-dashed border-gray-300 dark:border-gray-600">
+											<div class="flex justify-between items-end mb-2">
+												<span class="text-sm font-medium text-gray-500">最终单价</span>
+												<span class="text-xl font-bold text-gray-800 dark:text-gray-200">¥{calcResult.unitPrice.toFixed(2)}</span>
+											</div>
+											<div class="bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 p-4 rounded-xl shadow-lg">
+												<div class="flex justify-between items-center">
+													<div class="text-gray-300 dark:text-gray-600 text-xs">总计金额 ({calculatorQty} {selectedProductUnit!.unit_name})</div>
+													<div class="text-3xl font-bold">
+														¥{calcResult.totalPrice.toFixed(2)}
+													</div>
+												</div>
 											</div>
 										</div>
 									</div>
@@ -1235,7 +1299,7 @@
 					}}
 				>
 					<div
-						class="w-12 h-12 bg-gray-100 dark:bg-gray-700 rounded flex items-center justify-center text-xs text-gray-400 flex-shrink-0"
+						class="w-12 h-12 bg-gray-100 dark:bg-gray-700 rounded flex items-center justify-center text-xs text-gray-400 shrink-0"
 					>
 						IMG
 					</div>
@@ -1247,7 +1311,7 @@
 						</div>
 					</div>
 					{#if analysisProductId === product.id}
-						<CheckCircle size={20} class="text-blue-500" />
+						<CircleCheck size={20} class="text-blue-500" />
 					{/if}
 				</button>
 			{:else}
@@ -1289,7 +1353,7 @@
 						{/if}
 					</div>
 					{#if analysisSelectedGroupId === group.id}
-						<CheckCircle size={18} class="text-blue-500" />
+						<CircleCheck size={18} class="text-blue-500" />
 					{/if}
 				</button>
 			{/each}
@@ -1327,7 +1391,7 @@
 							{groups.find((g) => g.id === user.customer_group_id)?.name || 'Unknown Group'}
 						</span>
 						{#if analysisSelectedUserId === user.id}
-							<CheckCircle size={18} class="text-blue-500" />
+							<CircleCheck size={18} class="text-blue-500" />
 						{/if}
 					</div>
 				</button>

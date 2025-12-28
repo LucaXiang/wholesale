@@ -48,7 +48,8 @@
 			price_multiplier: 1.0,
 			is_purchasable: true,
 			is_salable: true,
-			is_default: false
+			is_default: false,
+            tier_prices: []
 		},
 		schema: z.object({
 			product_id: z.number().int().positive(),
@@ -62,8 +63,8 @@
 			is_salable: z.boolean().optional(),
 			is_default: z.boolean().optional(),
             tier_prices: z.array(z.object({
-                min_quantity: z.number().int().positive("最小数量必须大于0"),
-                price: z.number().nonnegative("价格不能为负数")
+                min_quantity: z.coerce.number().int().positive("最小数量必须大于0"),
+                price: z.coerce.number().nonnegative("价格不能为负数")
             })).optional()
 		}),
 		tabs: [

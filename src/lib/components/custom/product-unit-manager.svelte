@@ -28,7 +28,7 @@
 		baseUnit?: string;
 	}>();
 
-	let units = $state<ProductUnit[]>([]);
+	let units = $state<(ProductUnit & { tags?: Tag[] })[]>([]);
 	let isLoading = $state(false);
 	let formDialogOpen = $state(false);
 	let formLoading = $state(false);
@@ -38,15 +38,38 @@
 
 	// Load units on mount
 	$effect(() => {
+		// Only load if not managing tags (to avoid double load when dialog opens/closes if we track it here)
+		// Actually we want to reload when productId changes
 		loadUnits();
+	});
+
+	// Reload units when tags dialog closes to update tags display
+	let previousTagsDialogOpen = false;
+	$effect(() => {
+		if (previousTagsDialogOpen && !tagsDialogOpen) {
+			loadUnits();
+		}
+		previousTagsDialogOpen = tagsDialogOpen;
 	});
 
 	async function loadUnits() {
 		try {
 			isLoading = true;
-			units = await getProductUnitsApi(productId);
+			const rawUnits = await getProductUnitsApi(productId);
+			
+			// Fetch tags for each unit
+			const unitsWithTags = await Promise.all(rawUnits.map(async (unit) => {
+				try {
+					const tags = await getProductUnitTagsApi(unit.id);
+					return { ...unit, tags };
+				} catch (e) {
+					console.error(`Failed to fetch tags for unit ${unit.id}`, e);
+					return { ...unit, tags: [] };
+				}
+			}));
+
 			// Sort by level ascending
-			units.sort((a, b) => a.level - b.level);
+			units = unitsWithTags.sort((a, b) => a.level - b.level);
 		} catch (error) {
 			console.error("Failed to load product units:", error);
 			toast.error("加载产品单位失败");
@@ -223,15 +246,29 @@
 								</div>
 							</td>
 							<td class="px-4 py-3">
-								<Button
-									variant="outline"
-									size="sm"
-									onclick={() => handleManageTags(unit)}
-									class="h-8"
-								>
-									<Tags class="h-3.5 w-3.5 mr-1" />
-									管理标签
-								</Button>
+								<div class="flex flex-col items-start gap-2">
+									{#if unit.tags && unit.tags.length > 0}
+										<div class="flex flex-wrap gap-1">
+											{#each unit.tags as tag}
+												<div
+													class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border"
+													style="background-color: {tag.color}20; color: {tag.color}; border-color: {tag.color}40;"
+												>
+													{tag.name}
+												</div>
+											{/each}
+										</div>
+									{/if}
+									<Button
+										variant="outline"
+										size="sm"
+										onclick={() => handleManageTags(unit)}
+										class="h-7 text-xs px-2"
+									>
+										<Tags class="h-3.5 w-3.5 mr-1" />
+										{unit.tags && unit.tags.length > 0 ? '管理' : '管理标签'}
+									</Button>
+								</div>
 							</td>
 							<td class="px-4 py-3 text-right">
 								<div class="flex justify-end gap-2">

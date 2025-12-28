@@ -11,7 +11,7 @@ import {
 	type CreateTagRequest
 } from '$lib/api/client';
 import type { CrudPageConfig } from '$lib/types/crud-page';
-import TagColorCell from './tag-color-cell.svelte';
+import TagNameCell from './tag-name-cell.svelte';
 import TagTypeCell from './tag-type-cell.svelte';
 import TagStatusCell from './tag-status-cell.svelte';
 
@@ -99,27 +99,12 @@ export const tagsConfig: CrudPageConfig<TagWithUsage, CreateTagRequest> = {
 		{
 			key: 'name',
 			title: '标签名称',
-			value: (v) => v.name,
 			sortable: true,
+			renderComponent: TagNameCell,
 			class: 'w-[200px]',
 			headerClass: 'w-[200px]'
 		},
-		{
-			key: 'color',
-			title: '颜色',
-			sortable: true,
-			renderComponent: TagColorCell,
-			class: 'w-[180px]',
-			headerClass: 'w-[180px]'
-		},
-		{
-			key: 'usage_count',
-			title: '使用次数',
-			value: (v) => v.usage_count,
-			sortable: true,
-			class: 'w-[100px] text-right',
-			headerClass: 'w-[100px] text-right'
-		},
+		
 		{
 			key: 'is_system',
 			title: '类型',
