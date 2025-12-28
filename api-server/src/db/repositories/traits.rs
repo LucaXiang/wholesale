@@ -19,6 +19,8 @@ pub trait SearchableRepository {
         page_size: i64,
         search: Option<String>,
         search_key: Option<String>,
+        sort_by: Option<String>,
+        sort_order: Option<i32>,
     ) -> Result<(Vec<Self::Model>, i64), sqlx::Error> {
         let table = Self::table_name();
         let columns = Self::searchable_columns();
@@ -49,8 +51,22 @@ pub trait SearchableRepository {
         // Get total count
         let total: i64 = count_builder.build_query_scalar().fetch_one(pool).await?;
 
-        // Add ordering and pagination
-        query_builder.push(" ORDER BY created_at DESC");
+        // Add ordering
+        if let Some(sort_by) = sort_by {
+            // Basic SQL injection protection: only allow alphanumeric and underscore
+            if sort_by.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                query_builder.push(format!(" ORDER BY {} ", sort_by));
+                if sort_order.unwrap_or(1) == 1 {
+                    query_builder.push(" ASC");
+                } else {
+                    query_builder.push(" DESC");
+                }
+            } else {
+                query_builder.push(" ORDER BY created_at DESC");
+            }
+        } else {
+            query_builder.push(" ORDER BY created_at DESC");
+        }
 
         if page > 0 && page_size > 0 {
             let offset = (page - 1) * page_size;

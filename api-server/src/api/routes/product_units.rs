@@ -1,6 +1,8 @@
 use crate::api::error::ApiError;
 use crate::api::middleware::auth::check_permission;
-use crate::db::repositories::{ProductUnitCreateArgs, ProductUnitRepository, ProductUnitUpdateArgs};
+use crate::db::repositories::{
+    ProductUnitCreateArgs, ProductUnitRepository, ProductUnitUpdateArgs, TierPriceRepository,
+};
 use crate::dto::auth::Claims;
 use crate::dto::product_units::{
     CreateProductUnitRequest, ProductUnitResponse, UpdateProductUnitRequest,
@@ -21,7 +23,26 @@ pub async fn list_product_units(
     check_permission(&claims, "products:read")?;
 
     let units = ProductUnitRepository::find_by_product_id(&pool, product_id).await?;
-    let responses: Vec<ProductUnitResponse> = units.into_iter().map(|u| u.into()).collect();
+    let unit_ids: Vec<i64> = units.iter().map(|u| u.id).collect();
+
+    let tier_prices = TierPriceRepository::find_by_product_unit_ids(&pool, &unit_ids).await?;
+
+    let responses: Vec<ProductUnitResponse> = units
+        .into_iter()
+        .map(|u| {
+            let mut response: ProductUnitResponse = u.clone().into();
+            let tiers = tier_prices
+                .iter()
+                .filter(|t| t.product_unit_id == u.id)
+                .cloned()
+                .map(|t| t.into())
+                .collect::<Vec<_>>();
+            if !tiers.is_empty() {
+                response.tier_prices = Some(tiers);
+            }
+            response
+        })
+        .collect();
 
     Ok(Json(responses))
 }
@@ -38,7 +59,14 @@ pub async fn get_product_unit(
         .await?
         .ok_or(ApiError::NotFound("Product unit not found".to_string()))?;
 
-    Ok(Json(unit.into()))
+    let tier_prices = TierPriceRepository::find_by_product_unit(&pool, id).await?;
+    
+    let mut response: ProductUnitResponse = unit.into();
+    if !tier_prices.is_empty() {
+        response.tier_prices = Some(tier_prices.into_iter().map(|t| t.into()).collect());
+    }
+
+    Ok(Json(response))
 }
 
 /// Get product unit by barcode
@@ -55,7 +83,14 @@ pub async fn get_product_unit_by_barcode(
             "Product unit with this barcode not found".to_string(),
         ))?;
 
-    Ok(Json(unit.into()))
+    let tier_prices = TierPriceRepository::find_by_product_unit(&pool, unit.id).await?;
+    
+    let mut response: ProductUnitResponse = unit.into();
+    if !tier_prices.is_empty() {
+        response.tier_prices = Some(tier_prices.into_iter().map(|t| t.into()).collect());
+    }
+
+    Ok(Json(response))
 }
 
 /// Get default product unit for a product
@@ -72,7 +107,14 @@ pub async fn get_default_product_unit(
             "Default product unit not found".to_string(),
         ))?;
 
-    Ok(Json(unit.into()))
+    let tier_prices = TierPriceRepository::find_by_product_unit(&pool, unit.id).await?;
+    
+    let mut response: ProductUnitResponse = unit.into();
+    if !tier_prices.is_empty() {
+        response.tier_prices = Some(tier_prices.into_iter().map(|t| t.into()).collect());
+    }
+
+    Ok(Json(response))
 }
 
 /// Create a new product unit
@@ -108,8 +150,21 @@ pub async fn create_product_unit(
     };
 
     let unit = ProductUnitRepository::create(&pool, args).await?;
+    let mut response: ProductUnitResponse = unit.clone().into();
 
-    Ok((StatusCode::CREATED, Json(unit.into())))
+    if let Some(tiers) = req.tier_prices {
+        if !tiers.is_empty() {
+            let tiers_to_create: Vec<(i32, rust_decimal::Decimal)> = tiers
+                .into_iter()
+                .map(|t| (t.min_quantity, t.price))
+                .collect();
+            
+            let created_tiers = TierPriceRepository::create_batch(&pool, unit.id, tiers_to_create).await?;
+            response.tier_prices = Some(created_tiers.into_iter().map(|t| t.into()).collect());
+        }
+    }
+
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 /// Update a product unit
@@ -122,9 +177,16 @@ pub async fn update_product_unit(
     check_permission(&claims, "products:update")?;
 
     // Check if unit exists
-    ProductUnitRepository::find_by_id(&pool, id)
+    let existing_unit = ProductUnitRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound("Product unit not found".to_string()))?;
+
+    // Prevent modification of default (system-generated) product unit
+    if existing_unit.is_default {
+        return Err(ApiError::BadRequest(
+            "Cannot modify the default product unit. This unit is automatically managed by the system.".to_string(),
+        ));
+    }
 
     // Check for duplicate barcode if provided and changed
     if let Some(ref barcode) = req.barcode {
@@ -154,8 +216,34 @@ pub async fn update_product_unit(
     };
 
     let unit = ProductUnitRepository::update(&pool, id, args).await?;
+    let mut response: ProductUnitResponse = unit.clone().into();
 
-    Ok(Json(unit.into()))
+    // Handle tier prices update if provided
+    if let Some(tiers) = req.tier_prices {
+        // First delete existing tier prices
+        TierPriceRepository::delete_by_product_unit(&pool, id).await?;
+        
+        // Then create new ones if any
+        if !tiers.is_empty() {
+            let tiers_to_create: Vec<(i32, rust_decimal::Decimal)> = tiers
+                .into_iter()
+                .map(|t| (t.min_quantity, t.price))
+                .collect();
+            
+            let created_tiers = TierPriceRepository::create_batch(&pool, id, tiers_to_create).await?;
+            response.tier_prices = Some(created_tiers.into_iter().map(|t| t.into()).collect());
+        } else {
+            response.tier_prices = Some(Vec::new());
+        }
+    } else {
+        // If not provided in update request, fetch existing ones to include in response
+        let existing_tiers = TierPriceRepository::find_by_product_unit(&pool, id).await?;
+        if !existing_tiers.is_empty() {
+            response.tier_prices = Some(existing_tiers.into_iter().map(|t| t.into()).collect());
+        }
+    }
+
+    Ok(Json(response))
 }
 
 /// Delete a product unit (soft delete)
@@ -167,9 +255,16 @@ pub async fn delete_product_unit(
     check_permission(&claims, "products:delete")?;
 
     // Check if unit exists
-    ProductUnitRepository::find_by_id(&pool, id)
+    let existing_unit = ProductUnitRepository::find_by_id(&pool, id)
         .await?
         .ok_or(ApiError::NotFound("Product unit not found".to_string()))?;
+
+    // Prevent deletion of default (system-generated) product unit
+    if existing_unit.is_default {
+        return Err(ApiError::BadRequest(
+            "Cannot delete the default product unit. This unit is automatically managed by the system.".to_string(),
+        ));
+    }
 
     ProductUnitRepository::delete(&pool, id).await?;
 
@@ -216,7 +311,7 @@ pub async fn batch_create_product_units(
         })
         .collect();
 
-    let created = ProductUnitRepository::create_batch(&pool, args).await?;
+    let created = ProductUnitRepository::create_bulk(&pool, args).await?;
     let responses: Vec<ProductUnitResponse> = created.into_iter().map(|u| u.into()).collect();
 
     Ok((StatusCode::CREATED, Json(responses)))

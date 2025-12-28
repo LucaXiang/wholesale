@@ -1,6 +1,6 @@
-/// Macro to implement soft delete methods for a repository
+/// Macro to implement hard delete methods for a repository
 ///
-/// This generates both single and bulk soft delete methods.
+/// This generates both single and bulk hard delete methods.
 ///
 /// # Example
 /// ```
@@ -10,9 +10,9 @@
 macro_rules! impl_soft_delete {
     ($repo:ty, $table:literal) => {
         impl $repo {
-            /// Delete record (soft delete - sets is_active to false)
+            /// Delete record (hard delete - permanently removes from database)
             pub async fn delete(pool: &sqlx::PgPool, id: i64) -> Result<(), sqlx::Error> {
-                let sql = format!("UPDATE {} SET is_active = false WHERE id = $1", $table);
+                let sql = format!("DELETE FROM {} WHERE id = $1", $table);
                 sqlx::query(&sql)
                     .bind(id)
                     .execute(pool)
@@ -20,12 +20,12 @@ macro_rules! impl_soft_delete {
                 Ok(())
             }
 
-            /// Bulk delete records (soft delete - sets is_active to false)
+            /// Bulk delete records (hard delete - permanently removes from database)
             pub async fn delete_bulk(
                 pool: &sqlx::PgPool,
                 ids: &[i64],
             ) -> Result<(), sqlx::Error> {
-                let sql = format!("UPDATE {} SET is_active = false WHERE id = ANY($1)", $table);
+                let sql = format!("DELETE FROM {} WHERE id = ANY($1)", $table);
                 sqlx::query(&sql)
                     .bind(ids)
                     .execute(pool)

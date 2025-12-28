@@ -37,9 +37,12 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
         .route("/auth/me", get(routes::me))
         .route("/auth/logout", post(routes::logout))
         // Categories
+        .route("/categories/bulk", post(routes::categories::bulk_create_categories))
         .route(
             "/categories",
-            get(routes::categories::list_categories).post(routes::categories::create_category),
+            get(routes::categories::list_categories)
+                .post(routes::categories::create_category)
+                .delete(routes::categories::bulk_delete_categories),
         )
         .route(
             "/categories/{id}",
@@ -110,6 +113,30 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
                 .delete(routes::delete_product_unit),
         )
         .route("/product-units", post(routes::create_product_unit))
+        // Tags management
+        .route("/tags/bulk", post(routes::bulk_create_tags))
+        .route("/tags/with-usage", get(routes::list_tags_with_usage))
+        .route(
+            "/tags",
+            get(routes::list_tags)
+                .post(routes::create_tag)
+                .delete(routes::bulk_delete_tags),
+        )
+        .route(
+            "/tags/{id}",
+            get(routes::get_tag)
+                .put(routes::update_tag)
+                .delete(routes::delete_tag),
+        )
+        // Product unit tags
+        .route(
+            "/product-units/{id}/tags",
+            get(routes::get_product_unit_tags).put(routes::set_product_unit_tags),
+        )
+        .route(
+            "/product-units/{id}/tags/{tag_id}",
+            post(routes::add_product_unit_tag).delete(routes::remove_product_unit_tag),
+        )
         // Inventory Records
         .route(
             "/inventory-records",
@@ -125,6 +152,64 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
                 .put(routes::update_inventory_record)
                 .delete(routes::delete_inventory_record),
         )
+        // Customer Groups
+        .route(
+            "/customer-groups/hierarchy",
+            get(routes::list_customer_groups_with_hierarchy),
+        )
+        .route("/customer-groups/bulk", post(routes::bulk_create_customer_groups))
+        .route(
+            "/customer-groups",
+            get(routes::list_customer_groups)
+                .post(routes::create_customer_group)
+                .delete(routes::bulk_delete_customer_groups),
+        )
+        .route(
+            "/customer-groups/{id}/ancestors",
+            get(routes::get_customer_group_ancestors),
+        )
+        .route(
+            "/customer-groups/{id}/descendants",
+            get(routes::get_customer_group_descendants),
+        )
+        .route(
+            "/customer-groups/{id}",
+            get(routes::get_customer_group)
+                .put(routes::update_customer_group)
+                .delete(routes::delete_customer_group),
+        )
+        // Tier Prices
+        .route("/tier-prices/batch", post(routes::batch_create_tier_prices))
+        .route(
+            "/tier-prices",
+            get(routes::list_tier_prices)
+                .post(routes::create_tier_price)
+                .delete(routes::bulk_delete_tier_prices),
+        )
+        .route(
+            "/tier-prices/{id}",
+            get(routes::get_tier_price)
+                .put(routes::update_tier_price)
+                .delete(routes::delete_tier_price),
+        )
+        // Pricing Rules
+        .route("/pricing-rules/bulk", post(routes::bulk_create_pricing_rules))
+        .route(
+            "/pricing-rules",
+            get(routes::list_pricing_rules)
+                .post(routes::create_pricing_rule)
+                .delete(routes::bulk_delete_pricing_rules),
+        )
+        .route(
+            "/pricing-rules/{id}",
+            get(routes::get_pricing_rule)
+                .put(routes::update_pricing_rule)
+                .delete(routes::delete_pricing_rule),
+        )
+        // Price Calculation
+        .route("/pricing/calculate", post(routes::calculate_price))
+        .route("/pricing/calculate-detailed", post(routes::calculate_price_detailed))
+        .route("/pricing/calculate-batch", post(routes::calculate_batch_prices))
         // Users (Admin only)
         .nest(
             "/users",

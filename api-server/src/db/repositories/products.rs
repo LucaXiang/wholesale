@@ -17,6 +17,8 @@ pub struct ProductCreateArgs<'a> {
     pub category_id: i64,
     pub sub_category: Option<&'a str>,
     pub base_unit: &'a str,
+    pub name_es: Option<&'a str>,
+    pub cost_price: Decimal,
 }
 
 pub struct ProductUpdateArgs<'a> {
@@ -30,6 +32,8 @@ pub struct ProductUpdateArgs<'a> {
     pub category_id: Option<i64>,
     pub sub_category: Option<&'a str>,
     pub base_unit: Option<&'a str>,
+    pub name_es: Option<&'a str>,
+    pub cost_price: Option<Decimal>,
 }
 
 pub struct ProductRepository;
@@ -75,17 +79,10 @@ impl ProductRepository {
     }
 
     /// Batch check if SKUs exist (for bulk creation validation)
-    pub async fn find_by_skus(
-        pool: &PgPool,
-        skus: &[String],
-    ) -> Result<Vec<Product>, sqlx::Error> {
-        sqlx::query_as!(
-            Product,
-            "SELECT * FROM products WHERE sku = ANY($1)",
-            skus
-        )
-        .fetch_all(pool)
-        .await
+    pub async fn find_by_skus(pool: &PgPool, skus: &[String]) -> Result<Vec<Product>, sqlx::Error> {
+        sqlx::query_as!(Product, "SELECT * FROM products WHERE sku = ANY($1)", skus)
+            .fetch_all(pool)
+            .await
     }
 
     /// Batch check if barcodes exist (for bulk creation validation)
@@ -124,6 +121,8 @@ impl ProductRepository {
         page_size: i64,
         search: Option<String>,
         search_key: Option<String>,
+        sort_by: Option<String>,
+        sort_order: Option<i32>,
     ) -> Result<(Vec<ProductWithRelations>, i64), sqlx::Error> {
         let searchable_columns = ["p.name", "p.sku", "p.description"];
 
@@ -133,13 +132,14 @@ impl ProductRepository {
                 p.id, p.supplier_id, p.name, p.sku, p.product_id, p.barcode,
                 p.description, p.tax_rate, p.price, p.stock_quantity,
                 p.category_id, p.sub_category, p.base_unit, p.is_active, p.created_at, p.updated_at,
+                p.name_es, p.cost_price,
                 s.name as supplier_name,
                 c.name as category_name
             FROM products p
             INNER JOIN suppliers s ON p.supplier_id = s.id
             INNER JOIN categories c ON p.category_id = c.id
             WHERE p.is_active = true
-            "#
+            "#,
         );
 
         let mut count_builder = QueryBuilder::new(
@@ -149,7 +149,7 @@ impl ProductRepository {
             INNER JOIN suppliers s ON p.supplier_id = s.id
             INNER JOIN categories c ON p.category_id = c.id
             WHERE p.is_active = true
-            "#
+            "#,
         );
 
         // Apply search filters
@@ -193,13 +193,34 @@ impl ProductRepository {
         }
 
         // Get total count
-        let total: i64 = count_builder
-            .build_query_scalar()
-            .fetch_one(pool)
-            .await?;
+        let total: i64 = count_builder.build_query_scalar().fetch_one(pool).await?;
 
-        // Add ordering and pagination
-        query_builder.push(" ORDER BY p.created_at DESC");
+        // Add ordering
+        if let Some(sort_by) = sort_by {
+            let sort_col = match sort_by.as_str() {
+                "product_id" => "p.product_id",
+                "barcode" => "p.barcode",
+                "sku" => "p.sku",
+                "name" => "p.name",
+                "category_name" => "c.name",
+                "supplier_name" => "s.name",
+                "price" => "p.price",
+                "stock_quantity" => "p.stock_quantity",
+                "created_at" => "p.created_at",
+                _ => "p.created_at",
+            };
+
+            query_builder.push(" ORDER BY ");
+            query_builder.push(sort_col);
+
+            if sort_order.unwrap_or(1) == 1 {
+                query_builder.push(" ASC");
+            } else {
+                query_builder.push(" DESC");
+            }
+        } else {
+            query_builder.push(" ORDER BY p.created_at DESC");
+        }
 
         if page > 0 && page_size > 0 {
             let offset = (page - 1) * page_size;
@@ -226,8 +247,8 @@ impl ProductRepository {
         sqlx::query_as!(
             Product,
             r#"
-            INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit, name_es, cost_price)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
             RETURNING *
             "#,
             args.supplier_id,
@@ -241,7 +262,9 @@ impl ProductRepository {
             args.sub_category,
             args.product_id,
             args.barcode,
-            args.base_unit
+            args.base_unit,
+            args.name_es,
+            args.cost_price
         )
         .fetch_one(pool)
         .await
@@ -253,7 +276,7 @@ impl ProductRepository {
         products: Vec<ProductCreateArgs<'_>>,
     ) -> Result<Vec<Product>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit) "
+            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit, name_es, cost_price) "
         );
 
         query_builder.push_values(products, |mut b, product| {
@@ -268,7 +291,9 @@ impl ProductRepository {
                 .push_bind(product.sub_category)
                 .push_bind(product.product_id)
                 .push_bind(product.barcode)
-                .push_bind(product.base_unit);
+                .push_bind(product.base_unit)
+                .push_bind(product.name_es)
+                .push_bind(product.cost_price);
         });
 
         query_builder.push(" RETURNING *");
@@ -298,7 +323,9 @@ impl ProductRepository {
                 sub_category = COALESCE($8, sub_category),
                 product_id = COALESCE($9, product_id),
                 barcode = COALESCE($10, barcode),
-                base_unit = COALESCE($11, base_unit)
+                base_unit = COALESCE($11, base_unit),
+                name_es = COALESCE($12, name_es),
+                cost_price = COALESCE($13, cost_price)
             WHERE id = $1
             RETURNING *
             "#,
@@ -312,7 +339,9 @@ impl ProductRepository {
             args.sub_category,
             args.product_id,
             args.barcode,
-            args.base_unit
+            args.base_unit,
+            args.name_es,
+            args.cost_price
         )
         .fetch_one(pool)
         .await
@@ -350,7 +379,6 @@ impl ProductRepository {
         .fetch_one(executor)
         .await
     }
-
 }
 
 // Implement soft delete methods using macro

@@ -39,6 +39,8 @@ pub struct SupplierListRequest {
     pub page_size: Option<i64>,
     pub search: Option<String>,
     pub search_key: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_order: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]

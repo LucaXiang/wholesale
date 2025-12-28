@@ -7,10 +7,20 @@ pub struct CreateCategoryRequest {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct BulkCreateCategoryRequest {
+    pub items: Vec<CreateCategoryRequest>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct UpdateCategoryRequest {
     pub name: Option<String>,
     pub description: Option<String>,
     pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteCategoriesRequest {
+    pub ids: Vec<i64>,
 }
 
 #[derive(Debug, Serialize)]

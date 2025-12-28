@@ -29,6 +29,8 @@ export const productsConfig: CrudPageConfig<ProductWithRelations, CreateProductR
                 pageSize: params.pageSize,
                 search: params.search,
                 searchKey: params.searchKey,
+                sortBy: params.sortBy,
+                sortOrder: params.sortOrder,
             });
             return {
                 items: res.items,
@@ -83,6 +85,14 @@ export const productsConfig: CrudPageConfig<ProductWithRelations, CreateProductR
             key: "price",
             title: "价格",
             value: (v) => formatCurrency(v.price),
+            sortable: true,
+            class: "text-right",
+            headerClass: "text-right"
+        },
+        {
+            key: "cost_price",
+            title: "成本价",
+            value: (v) => formatCurrency(v.cost_price),
             sortable: true,
             class: "text-right",
             headerClass: "text-right"

@@ -30,6 +30,8 @@ pub async fn list_suppliers(
         page_size,
         params.search,
         params.search_key,
+        params.sort_by,
+        params.sort_order,
     )
     .await?;
 

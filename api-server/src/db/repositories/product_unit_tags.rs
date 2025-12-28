@@ -12,7 +12,7 @@ impl ProductUnitTagRepository {
         sqlx::query_as!(
             Tag,
             r#"
-            SELECT t.id, t.name, t.color, t.is_active, t.created_at, t.updated_at
+            SELECT t.id, t.name, t.color, t.is_system, t.is_active, t.created_at, t.updated_at
             FROM tags t
             INNER JOIN product_unit_tags put ON t.id = put.tag_id
             WHERE put.product_unit_id = $1 AND t.is_active = true

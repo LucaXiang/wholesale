@@ -45,6 +45,8 @@
 				pageSize: params.pageSize,
 				search: params.searchQuery,
 				searchKey: params.searchKey,
+				sortBy: params.sortBy,
+				sortOrder: params.sortOrder,
 			});
 			return {
 				data: res.items,
@@ -129,7 +131,19 @@
 			tableState.load();
 		} catch (error) {
 			console.error(error);
-			const message = error instanceof Error ? error.message : String(error);
+			let message = error instanceof Error ? error.message : String(error);
+			
+			// Handle foreign key constraints
+			if (message.includes("violates foreign key constraint")) {
+				if (message.includes("products_supplier_id_fkey")) {
+					message = "选择的供应商不存在，请重新选择";
+				} else if (message.includes("products_category_id_fkey")) {
+					message = "选择的分类不存在，请重新选择";
+				} else {
+					message = "数据关联错误，请检查所选数据是否有效";
+				}
+			}
+			
 			toast.error("保存失败: " + message);
 		} finally {
 			isSaving = false;
@@ -265,6 +279,8 @@
 				bind:searchQuery={tableState.searchQuery}
 				bind:pageSize={tableState.pageSize}
 				bind:page={tableState.page}
+				bind:sortBy={tableState.sortBy}
+				bind:sortOrder={tableState.sortOrder}
 				totalCount={tableState.total}
 				manualPagination={true}
 				isLoading={tableState.isLoading || (tableOps?.isImporting ?? false)}
@@ -277,6 +293,11 @@
 				onPaginationChange={(page, pageSize) => {
 					tableState.page = page;
 					tableState.pageSize = pageSize;
+					tableState.load();
+				}}
+				onSortChange={(sortBy, sortOrder) => {
+					tableState.sortBy = sortBy;
+					tableState.sortOrder = sortOrder;
 					tableState.load();
 				}}
 			>

@@ -1,7 +1,10 @@
 use crate::api::error::ApiError;
 use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::{CategoryCreateArgs, CategoryRepository, CategoryUpdateArgs};
-use crate::dto::categories::{CategoryResponse, CreateCategoryRequest, UpdateCategoryRequest};
+use crate::dto::categories::{
+    BulkCreateCategoryRequest, CategoryResponse, CreateCategoryRequest,
+    DeleteCategoriesRequest, UpdateCategoryRequest,
+};
 use crate::dto::Claims;
 use axum::{
     extract::{Path, State},
@@ -114,4 +117,55 @@ pub async fn delete_category(
 
     CategoryRepository::delete(&pool, id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// DELETE /api/categories - Bulk delete categories (hard delete)
+pub async fn bulk_delete_categories(
+    Extension(claims): Extension<Claims>,
+    State(pool): State<PgPool>,
+    Json(payload): Json<DeleteCategoriesRequest>,
+) -> Result<Json<()>, ApiError> {
+    check_permission(&claims, "categories:delete")?;
+
+    CategoryRepository::delete_bulk(&pool, &payload.ids).await?;
+    Ok(Json(()))
+}
+
+/// POST /api/categories/bulk - Bulk create categories
+pub async fn bulk_create_categories(
+    Extension(claims): Extension<Claims>,
+    State(pool): State<PgPool>,
+    Json(payload): Json<BulkCreateCategoryRequest>,
+) -> Result<Json<Vec<CategoryResponse>>, ApiError> {
+    check_permission(&claims, "categories:create")?;
+
+    if payload.items.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+
+    // Validate all items first
+    for item in &payload.items {
+        if item.name.trim().is_empty() {
+            return Err(ApiError::ValidationError(
+                "Name cannot be empty".to_string(),
+            ));
+        }
+        if item.name.len() > 100 {
+            return Err(ApiError::ValidationError("Name too long".to_string()));
+        }
+    }
+
+    let args: Vec<CategoryCreateArgs<'_>> = payload
+        .items
+        .iter()
+        .map(|item| CategoryCreateArgs {
+            name: &item.name,
+            description: item.description.as_deref(),
+        })
+        .collect();
+
+    let categories = CategoryRepository::create_bulk(&pool, args).await?;
+
+    let responses: Vec<CategoryResponse> = categories.into_iter().map(Into::into).collect();
+    Ok(Json(responses))
 }

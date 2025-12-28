@@ -12,6 +12,9 @@
 		LoaderCircle,
 		Settings2,
 		ArrowLeftRight,
+		ArrowUp,
+		ArrowDown,
+		ArrowUpDown,
 	} from "@lucide/svelte";
 	import * as Select from "$lib/components/ui/select";
 	import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
@@ -31,9 +34,12 @@
 		isLoading?: boolean;
 		page?: number;
 		pageSize?: number;
+        sortBy?: string;
+        sortOrder?: number;
 		onSearch?: (value: string) => void;
 		onPaginationChange?: (page: number, pageSize: number) => void;
 		onSelectionChange?: (selected: string[]) => void;
+        onSortChange?: (sortBy: string, sortOrder: number) => void;
 		debounceTime?: number;
 		storageKey?: string;
 	}
@@ -53,9 +59,12 @@
 		isLoading = false,
 		page = $bindable(1),
 		pageSize = $bindable(10),
+        sortBy = $bindable(""),
+        sortOrder = $bindable(1),
 		onSearch = undefined, // (value: string) => void
 		onPaginationChange = undefined, // (page: number, pageSize: number) => void
 		onSelectionChange = undefined, // (selected: string[]) => void
+        onSortChange = undefined, // (sortBy: string, sortOrder: number) => void
 		debounceTime = 500,
 		storageKey = undefined,
 		toolbar,
@@ -279,19 +288,28 @@
 	);
 
 	// Sorting
-	let sortBy = $state("");
-	let sortOrder = $state<1 | -1 | 0>(1);
+	// Removed local state as they are now props
 
 	function handleSort(key: string) {
+		let newSortBy = sortBy;
+		let newSortOrder = sortOrder;
+
 		if (sortBy === key) {
-			if (sortOrder === 1) sortOrder = -1;
+			if (sortOrder === 1) newSortOrder = -1;
 			else if (sortOrder === -1) {
-				sortBy = "";
-				sortOrder = 1;
+				newSortBy = "";
+				newSortOrder = 1;
 			}
 		} else {
-			sortBy = key;
-			sortOrder = 1;
+			newSortBy = key;
+			newSortOrder = 1;
+		}
+
+		sortBy = newSortBy;
+		sortOrder = newSortOrder;
+
+		if (onSortChange) {
+			onSortChange(newSortBy, newSortOrder);
 		}
 	}
 
@@ -408,6 +426,7 @@
 					{#each columns.filter((c: any) => c.title && c.key !== "actions" && c.sticky !== "right") as col}
 						<DropdownMenu.CheckboxItem
 							checked={!hiddenColumnKeys.includes(col.key)}
+							onSelect={(e) => e.preventDefault()}
 							onCheckedChange={(checked) => {
 								if (checked) {
 									hiddenColumnKeys = hiddenColumnKeys.filter((k) => k !== col.key);
@@ -451,18 +470,36 @@
 				<tr>
 					{#each visibleColumns as col}
 						<th
-							class={col.headerClass}
+							class={(col.headerClass || "") +
+								(col.sortable
+									? " cursor-pointer select-none hover:bg-muted/50 transition-colors"
+									: "")}
 							onclick={() => col.sortable && handleSort(col.key)}
 							role={col.sortable ? "button" : undefined}
 							tabindex={col.sortable ? 0 : undefined}
 						>
-							{#if col.headerComponent}
-								<col.headerComponent />
-							{:else}
-								<div class={col.headerClass?.includes("text-right") ? "flex justify-end" : ""}>
+							<div
+								class={"flex items-center gap-2 " +
+									(col.headerClass?.includes("text-right") ? "justify-end" : "")}
+							>
+								{#if col.headerComponent}
+									<col.headerComponent />
+								{:else}
 									{col.title}
-								</div>
-							{/if}
+								{/if}
+
+								{#if col.sortable}
+									{#if sortBy === col.key}
+										{#if sortOrder === 1}
+											<ArrowUp class="text-primary h-3.5 w-3.5" />
+										{:else}
+											<ArrowDown class="text-primary h-3.5 w-3.5" />
+										{/if}
+									{:else}
+										<ArrowUpDown class="text-muted-foreground/30 h-3.5 w-3.5" />
+									{/if}
+								{/if}
+							</div>
 						</th>
 					{/each}
 				</tr>

@@ -39,6 +39,8 @@
 				pageSize: params.pageSize,
 				search: params.searchQuery,
 				searchKey: params.searchKey,
+				sortBy: params.sortBy,
+				sortOrder: params.sortOrder,
 			});
 			return {
 				data: res.items,

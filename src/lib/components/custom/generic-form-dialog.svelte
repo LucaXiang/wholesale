@@ -9,8 +9,9 @@
 	import { LoaderCircle } from "@lucide/svelte";
     import ModalPicker from "./modal-picker.svelte";
     import PermissionSelectorDialog from "./permission-selector-dialog.svelte";
+    import CustomerGroupSelector from "./customer-group-selector.svelte";
     import type { FormConfig, FieldConfig } from "$lib/types/form";
-    import { untrack } from "svelte";
+    import { type Snippet, untrack } from "svelte";
     import { slide } from "svelte/transition";
 
 	let {
@@ -19,7 +20,8 @@
 		isLoading = false,
         config,
 		onSubmit,
-        className
+        className,
+        customTabs
 	} = $props<{
 		open: boolean;
 		initialData: T | null;
@@ -27,6 +29,7 @@
         config: FormConfig<T>;
 		onSubmit: (data: T) => Promise<void>;
         className?: string;
+        customTabs?: Record<string, Snippet<[T, Record<string, string[]>]>>;
 	}>();
 
 	// Form state
@@ -221,10 +224,42 @@
                     </Select.Content>
                 </Select.Root>
             {:else if field.type === 'permissions'}
-                <PermissionSelectorDialog 
-                    bind:value={formData[field.name]} 
-                    readonly={field.readonly} 
+                <PermissionSelectorDialog
+                    bind:value={formData[field.name]}
+                    readonly={field.readonly}
                 />
+            {:else if field.type === 'customer_group'}
+                <CustomerGroupSelector
+                    bind:value={formData[field.name]}
+                    disabled={field.disabled}
+                    placeholder={field.placeholder}
+                />
+            {:else if field.type === 'color'}
+                <div class="flex items-center gap-3">
+                    <Input
+                        id={field.name}
+                        type="color"
+                        bind:value={formData[field.name] as string}
+                        disabled={field.disabled}
+                        onblur={() => validateField(field.name)}
+                        class={cn(
+                            "h-12 w-20 cursor-pointer p-1",
+                            errors[field.name] && "border-destructive focus-visible:ring-destructive"
+                        )}
+                    />
+                    <Input
+                        type="text"
+                        bind:value={formData[field.name] as string}
+                        disabled={field.disabled}
+                        placeholder="#3B82F6"
+                        pattern="^#[0-9A-Fa-f]{6}$"
+                        onblur={() => validateField(field.name)}
+                        class={cn(
+                            "flex-1 font-mono",
+                            errors[field.name] && "border-destructive focus-visible:ring-destructive"
+                        )}
+                    />
+                </div>
             {:else}
                 <div class="flex gap-2">
                     <Input
@@ -284,11 +319,17 @@
                 <div class="flex-1 overflow-y-auto px-6 py-6">
                     {#each config.tabs as tab}
                         <Tabs.Content value={tab.id} class="mt-0 outline-none">
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6">
-                                {#each tab.fields as field}
-                                    {@render renderField(field)}
-                                {/each}
-                            </div>
+                            {#if tab.content}
+                                {@render tab.content()}
+                            {:else if customTabs && customTabs[tab.id]}
+                                {@render customTabs[tab.id](formData, errors)}
+                            {:else if tab.fields}
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-6">
+                                    {#each tab.fields as field}
+                                        {@render renderField(field)}
+                                    {/each}
+                                </div>
+                            {/if}
                         </Tabs.Content>
                     {/each}
                 </div>

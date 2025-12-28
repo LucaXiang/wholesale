@@ -29,7 +29,8 @@
             postal_code: "",
             city: "",
             province: "",
-            country: ""
+            country: "",
+            customer_group_id: null
         },
         schema: z.object({
             name: z.string().min(1, "名称不能为空").max(255, "名称过长"),
@@ -41,7 +42,8 @@
             city: z.string().max(100, "城市过长").optional(),
             province: z.string().max(100, "省份过长").optional(),
             postal_code: z.string().max(20, "邮编过长").optional(),
-            country: z.string().max(100, "国家过长").optional()
+            country: z.string().max(100, "国家过长").optional(),
+            customer_group_id: z.union([z.number().int().positive(), z.null()]).optional()
         }),
         tabs: [
             {
@@ -52,7 +54,8 @@
                     { name: "nif", label: "税号", placeholder: "请输入税号" },
                     { name: "contact_person", label: "联系人", placeholder: "请输入联系人姓名" },
                     { name: "phone", label: "电话", placeholder: "请输入联系电话" },
-                    { name: "email", label: "邮箱", type: "email", placeholder: "请输入电子邮箱" }
+                    { name: "email", label: "邮箱", type: "email", placeholder: "请输入电子邮箱" },
+                    { name: "customer_group_id", label: "客户组", type: "customer_group" as const, placeholder: "选择客户组（可选）", description: "为客户分配客户组" }
                 ]
             },
             {

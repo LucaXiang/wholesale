@@ -29,6 +29,8 @@ pub async fn list_customers(
         page_size,
         params.search,
         params.search_key,
+        params.sort_by,
+        params.sort_order,
     )
     .await?;
 
@@ -81,6 +83,7 @@ pub async fn create_customer(
         city: payload.city.as_deref(),
         province: payload.province.as_deref(),
         country: payload.country.as_deref(),
+        customer_group_id: payload.customer_group_id,
     };
 
     let customer = CustomerRepository::create(&pool, args).await?;
@@ -108,6 +111,8 @@ pub async fn update_customer(
         city: payload.city.as_deref(),
         province: payload.province.as_deref(),
         country: payload.country.as_deref(),
+        customer_group_id: payload.customer_group_id,
+        is_active: payload.is_active,
     };
 
     let customer = CustomerRepository::update(&pool, id, args).await?;
@@ -158,6 +163,7 @@ pub async fn create_customers_bulk(
             city: item.city.as_deref(),
             province: item.province.as_deref(),
             country: item.country.as_deref(),
+            customer_group_id: item.customer_group_id,
         })
         .collect();
 

@@ -21,7 +21,20 @@ export const customersConfig: CrudPageConfig<Customer, CreateCustomerRequest> = 
     description: "管理所有的客户信息",
 
     apis: {
-        list: getCustomersApi,
+        list: async (params) => {
+            const res = await getCustomersApi({
+                page: params.page,
+                pageSize: params.pageSize,
+                search: params.search,
+                searchKey: params.searchKey,
+                sortBy: params.sortBy,
+                sortOrder: params.sortOrder,
+            });
+            return {
+                items: res.items,
+                total: res.total,
+            };
+        },
         create: createCustomerApi,
         update: updateCustomerApi,
         delete: deleteCustomerApi,

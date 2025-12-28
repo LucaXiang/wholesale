@@ -8,6 +8,8 @@ export interface TableConfig<T> {
     pageSize?: number;
     searchKey?: string;
     searchQuery?: string;
+    sortBy?: string;
+    sortOrder?: number;
     fetcher?: (params: FetchParams) => Promise<{ data: T[]; total: number }>;
     syncUrl?: boolean;
     pageKey?: string; // Key for localStorage/URL namespace
@@ -18,6 +20,8 @@ export interface FetchParams {
     pageSize: number;
     searchKey: string;
     searchQuery: string;
+    sortBy: string;
+    sortOrder: number;
     [key: string]: any;
 }
 
@@ -28,6 +32,8 @@ export class TableState<T = any> {
     total = $state(0);
     searchKey = $state("all");
     searchQuery = $state("");
+    sortBy = $state("");
+    sortOrder = $state(1);
     data = $state<T[]>([]);
     isLoading = $state(false);
     selected = $state<string[]>([]);
@@ -43,6 +49,8 @@ export class TableState<T = any> {
         this.pageSize = config.pageSize ?? 10;
         this.searchKey = config.searchKey ?? "all";
         this.searchQuery = config.searchQuery ?? "";
+        this.sortBy = config.sortBy ?? "";
+        this.sortOrder = config.sortOrder ?? 1;
         this.fetcher = config.fetcher;
         this.syncUrl = config.syncUrl ?? false;
         this.pageKey = config.pageKey;
@@ -80,7 +88,9 @@ export class TableState<T = any> {
                 page: this.page,
                 pageSize: this.pageSize,
                 searchKey: this.searchKey,
-                searchQuery: this.searchQuery
+                searchQuery: this.searchQuery,
+                sortBy: this.sortBy,
+                sortOrder: this.sortOrder
             });
             this.data = res.data;
             this.total = res.total;
@@ -156,6 +166,12 @@ export class TableState<T = any> {
         
         const k = params.get('key');
         if (k) this.searchKey = k;
+
+        const sort = params.get('sort');
+        if (sort) this.sortBy = sort;
+
+        const order = params.get('order');
+        if (order) this.sortOrder = parseInt(order);
         
         // Also check localStorage if pageKey provided
         if (this.pageKey) {
@@ -168,6 +184,8 @@ export class TableState<T = any> {
                     if (!ps && parsed.pageSize) this.pageSize = parsed.pageSize;
                     if (q === null && parsed.searchQuery) this.searchQuery = parsed.searchQuery;
                     if (!k && parsed.searchKey) this.searchKey = parsed.searchKey;
+                    if (!sort && parsed.sortBy) this.sortBy = parsed.sortBy;
+                    if (!order && parsed.sortOrder) this.sortOrder = parsed.sortOrder;
                 }
             } catch (e) { /* ignore */ }
         }
@@ -189,6 +207,12 @@ export class TableState<T = any> {
         if (this.searchKey !== 'all') url.searchParams.set('key', this.searchKey);
         else url.searchParams.delete('key');
 
+        if (this.sortBy) url.searchParams.set('sort', this.sortBy);
+        else url.searchParams.delete('sort');
+
+        if (this.sortOrder !== 1) url.searchParams.set('order', String(this.sortOrder));
+        else url.searchParams.delete('order');
+
         goto(url.toString(), { keepFocus: true, replaceState: true, noScroll: true });
 
         // Save to localStorage
@@ -197,7 +221,9 @@ export class TableState<T = any> {
                 page: this.page,
                 pageSize: this.pageSize,
                 searchQuery: this.searchQuery,
-                searchKey: this.searchKey
+                searchKey: this.searchKey,
+                sortBy: this.sortBy,
+                sortOrder: this.sortOrder
             }));
         }
     }

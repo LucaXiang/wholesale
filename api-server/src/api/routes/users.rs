@@ -18,6 +18,8 @@ pub struct UserListRequest {
     pub page_size: Option<i64>,
     pub search: Option<String>,
     pub search_key: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_order: Option<i32>,
 }
 
 #[derive(serde::Serialize)]
@@ -44,9 +46,16 @@ pub async fn list(
         ));
     }
 
-    let (items, total) =
-        UserRepository::find_with_filter(&pool, page, page_size, params.search, params.search_key)
-            .await?;
+    let (items, total) = UserRepository::find_with_filter(
+        &pool,
+        page,
+        page_size,
+        params.search,
+        params.search_key,
+        params.sort_by,
+        params.sort_order,
+    )
+    .await?;
 
     let total_pages = if page_size > 0 {
         (total as f64 / page_size as f64).ceil() as i64
@@ -99,8 +108,14 @@ pub async fn create(
     let permissions = serde_json::to_value(payload.permissions.unwrap_or_default())
         .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
-    let user =
-        UserRepository::create(&pool, &payload.username, &password_hash, &permissions).await?;
+    let user = UserRepository::create(
+        &pool,
+        &payload.username,
+        &password_hash,
+        &permissions,
+        payload.customer_group_id,
+    )
+    .await?;
 
     Ok(Json(UserResponse::from(user)))
 }
@@ -131,6 +146,11 @@ pub async fn update(
             .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
         user = UserRepository::update_permissions(&pool, id, &perms_json).await?;
+    }
+
+    // Update customer group if provided (including explicit null to remove group)
+    if payload.customer_group_id.is_some() {
+        user = UserRepository::update_customer_group(&pool, id, payload.customer_group_id).await?;
     }
 
     Ok(Json(UserResponse::from(user)))

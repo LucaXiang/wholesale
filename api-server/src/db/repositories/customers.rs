@@ -14,6 +14,7 @@ pub struct CustomerCreateArgs<'a> {
     pub city: Option<&'a str>,
     pub province: Option<&'a str>,
     pub country: Option<&'a str>,
+    pub customer_group_id: Option<i64>,
 }
 
 pub struct CustomerUpdateArgs<'a> {
@@ -27,6 +28,8 @@ pub struct CustomerUpdateArgs<'a> {
     pub city: Option<&'a str>,
     pub province: Option<&'a str>,
     pub country: Option<&'a str>,
+    pub customer_group_id: Option<i64>,
+    pub is_active: Option<bool>,
 }
 
 pub struct CustomerRepository;
@@ -72,8 +75,8 @@ impl CustomerRepository {
         sqlx::query_as!(
             Customer,
             r#"
-            INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country, customer_group_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             RETURNING *
             "#,
             args.name,
@@ -85,7 +88,8 @@ impl CustomerRepository {
             args.postal_code,
             args.city,
             args.province,
-            args.country
+            args.country,
+            args.customer_group_id
         )
         .fetch_one(pool)
         .await
@@ -97,7 +101,7 @@ impl CustomerRepository {
         customers: Vec<CustomerCreateArgs<'_>>,
     ) -> Result<Vec<Customer>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country) "
+            "INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country, customer_group_id) "
         );
 
         query_builder.push_values(customers, |mut b, customer| {
@@ -110,7 +114,8 @@ impl CustomerRepository {
                 .push_bind(customer.postal_code)
                 .push_bind(customer.city)
                 .push_bind(customer.province)
-                .push_bind(customer.country);
+                .push_bind(customer.country)
+                .push_bind(customer.customer_group_id);
         });
 
         query_builder.push(" RETURNING *");
@@ -140,7 +145,9 @@ impl CustomerRepository {
                 postal_code = COALESCE($8, postal_code),
                 city = COALESCE($9, city),
                 province = COALESCE($10, province),
-                country = COALESCE($11, country)
+                country = COALESCE($11, country),
+                customer_group_id = COALESCE($12, customer_group_id),
+                is_active = COALESCE($13, is_active)
             WHERE id = $1
             RETURNING *
             "#,
@@ -154,7 +161,9 @@ impl CustomerRepository {
             args.postal_code,
             args.city,
             args.province,
-            args.country
+            args.country,
+            args.customer_group_id,
+            args.is_active
         )
         .fetch_one(pool)
         .await

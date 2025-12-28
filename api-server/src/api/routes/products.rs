@@ -1,7 +1,7 @@
 use crate::api::error::ApiError;
 use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::products::{ProductCreateArgs, ProductUpdateArgs};
-use crate::db::repositories::ProductRepository;
+use crate::db::repositories::{ProductRepository, ProductUnitRepository, ProductUnitCreateArgs, ProductUnitUpdateArgs};
 use crate::dto::{
     BulkCreateProductRequest, Claims, CreateProductRequest, DeleteProductsRequest,
     PaginatedProductWithRelationsResponse, ProductListRequest, ProductResponse,
@@ -12,6 +12,7 @@ use axum::{
     Extension, Json,
 };
 use sqlx::PgPool;
+use rust_decimal::Decimal;
 
 /// GET /api/products - Get all products with pagination and search (optimized with JOIN)
 pub async fn list_products(
@@ -31,6 +32,8 @@ pub async fn list_products(
         page_size,
         query.search,
         query.search_key,
+        query.sort_by,
+        query.sort_order,
     )
     .await?;
 
@@ -99,9 +102,27 @@ pub async fn create_product(
         product_id: payload.product_id,
         barcode: payload.barcode.as_deref(),
         base_unit: &payload.base_unit,
+        name_es: payload.name_es.as_deref(),
+        cost_price: payload.cost_price,
     };
 
     let product = ProductRepository::create(&pool, args).await?;
+
+    // Automatically create default product unit
+    let default_unit_args = ProductUnitCreateArgs {
+        product_id: product.id,
+        unit_name: &payload.base_unit,
+        barcode: payload.barcode.as_deref(),
+        conversion_factor: Decimal::ONE,
+        level: 0,
+        description: Some("默认基础单位"),
+        price_multiplier: Some(Decimal::ONE),
+        is_purchasable: Some(true),
+        is_salable: Some(true),
+        is_default: Some(true),
+    };
+
+    ProductUnitRepository::create(&pool, default_unit_args).await?;
 
     Ok(Json(product.into()))
 }
@@ -176,11 +197,31 @@ pub async fn create_products_bulk(
             product_id: item.product_id,
             barcode: item.barcode.as_deref(),
             base_unit: &item.base_unit,
+            name_es: item.name_es.as_deref(),
+            cost_price: item.cost_price,
         });
     }
 
     // Create all products in bulk
     let products = ProductRepository::create_bulk(&pool, args_list).await?;
+
+    // Automatically create default product units for each product
+    for (product, item) in products.iter().zip(payload.items.iter()) {
+        let default_unit_args = ProductUnitCreateArgs {
+            product_id: product.id,
+            unit_name: &item.base_unit,
+            barcode: item.barcode.as_deref(),
+            conversion_factor: Decimal::ONE,
+            level: 0,
+            description: Some("默认基础单位"),
+            price_multiplier: Some(Decimal::ONE),
+            is_purchasable: Some(true),
+            is_salable: Some(true),
+            is_default: Some(true),
+        };
+        ProductUnitRepository::create(&pool, default_unit_args).await?;
+    }
+
     let responses: Vec<ProductResponse> = products.into_iter().map(Into::into).collect();
 
     Ok(Json(responses))
@@ -215,6 +256,8 @@ pub async fn update_product(
         product_id: payload.product_id,
         barcode: payload.barcode.as_deref(),
         base_unit: payload.base_unit.as_deref(),
+        name_es: payload.name_es.as_deref(),
+        cost_price: payload.cost_price,
     };
 
     // Update product using COALESCE in repository
@@ -224,6 +267,26 @@ pub async fn update_product(
             sqlx::Error::RowNotFound => ApiError::NotFound(format!("Product {} not found", id)),
             _ => ApiError::from(e),
         })?;
+
+    // If base_unit changed, update the default product unit
+    if let Some(new_base_unit) = payload.base_unit.as_deref() {
+        // Find the default product unit
+        if let Ok(Some(default_unit)) = ProductUnitRepository::find_default_by_product_id(&pool, id).await {
+            let update_args = ProductUnitUpdateArgs {
+                unit_name: Some(new_base_unit),
+                barcode: None,
+                conversion_factor: None,
+                level: None,
+                description: None,
+                price_multiplier: None,
+                is_purchasable: None,
+                is_salable: None,
+                is_default: None,
+                is_active: None,
+            };
+            ProductUnitRepository::update(&pool, default_unit.id, update_args).await?;
+        }
+    }
 
     Ok(Json(product.into()))
 }

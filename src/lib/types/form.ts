@@ -1,6 +1,6 @@
 import type { ZodSchema } from "zod";
 
-export type FieldType = "text" | "number" | "email" | "tel" | "textarea" | "select" | "date" | "picker" | "switch" | "password" | "permissions";
+export type FieldType = "text" | "number" | "email" | "tel" | "textarea" | "select" | "date" | "picker" | "switch" | "password" | "permissions" | "customer_group" | "color";
 
 export interface FieldOption {
     label: string;
@@ -34,7 +34,8 @@ export interface FieldConfig {
 export interface FormTab {
     id: string;
     label: string;
-    fields: FieldConfig[];
+    fields?: FieldConfig[];
+    content?: any; // Snippet
 }
 
 export interface FormConfig<T = any> {

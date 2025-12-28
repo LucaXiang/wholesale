@@ -1,4 +1,5 @@
 use crate::db::models::ProductUnit;
+use crate::impl_soft_delete;
 use rust_decimal::Decimal;
 use sqlx::PgPool;
 
@@ -272,18 +273,10 @@ impl ProductUnitRepository {
         .await
     }
 
-    /// Delete product unit (soft delete)
-    pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE product_units SET is_active = false WHERE id = $1", id)
-            .execute(pool)
-            .await?;
-        Ok(())
-    }
-
-    /// Delete all units for a product (soft delete)
+    /// Delete all units for a product (hard delete)
     pub async fn delete_by_product_id(pool: &PgPool, product_id: i64) -> Result<(), sqlx::Error> {
         sqlx::query!(
-            "UPDATE product_units SET is_active = false WHERE product_id = $1",
+            "DELETE FROM product_units WHERE product_id = $1",
             product_id
         )
         .execute(pool)
@@ -291,8 +284,8 @@ impl ProductUnitRepository {
         Ok(())
     }
 
-    /// Batch create product units
-    pub async fn create_batch(
+    /// Bulk create product units
+    pub async fn create_bulk(
         pool: &PgPool,
         units: Vec<ProductUnitCreateArgs<'_>>,
     ) -> Result<Vec<ProductUnit>, sqlx::Error> {
@@ -304,3 +297,6 @@ impl ProductUnitRepository {
         Ok(result)
     }
 }
+
+// Implement hard delete methods using macro
+impl_soft_delete!(ProductUnitRepository, "product_units");

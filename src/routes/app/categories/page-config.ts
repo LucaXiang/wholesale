@@ -5,6 +5,8 @@ import {
     createCategoryApi,
     updateCategoryApi,
     deleteCategoryApi,
+    createCategoriesBulkApi,
+    deleteCategoriesBulkApi,
     type Category,
     type CreateCategoryRequest,
 } from "$lib/api/client";
@@ -24,14 +26,39 @@ export const categoriesConfig: CrudPageConfig<Category, CreateCategoryRequest> =
             const allCategories = await getCategoriesApi();
 
             // Client-side filtering
-            let filtered = allCategories;
+            let filtered = [...allCategories];
             if (params.search) {
                 const q = params.search.toLowerCase();
-                filtered = allCategories.filter(
+                filtered = filtered.filter(
                     (c) =>
                         c.name.toLowerCase().includes(q) ||
                         (c.description && c.description.toLowerCase().includes(q)),
                 );
+            }
+
+            // Client-side sorting
+            if (params.sortBy) {
+                filtered.sort((a, b) => {
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    const aVal = (a as any)[params.sortBy!];
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    const bVal = (b as any)[params.sortBy!];
+
+                    if (aVal === bVal) return 0;
+
+                    if (aVal === null || aVal === undefined) return params.sortOrder === 1 ? -1 : 1;
+                    if (bVal === null || bVal === undefined) return params.sortOrder === 1 ? 1 : -1;
+
+                    if (typeof aVal === 'string' && typeof bVal === 'string') {
+                        return params.sortOrder === 1 ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+                    }
+
+                    if (params.sortOrder === 1) {
+                        return aVal > bVal ? 1 : -1;
+                    } else {
+                        return aVal < bVal ? 1 : -1;
+                    }
+                });
             }
 
             // Client-side pagination
@@ -48,7 +75,8 @@ export const categoriesConfig: CrudPageConfig<Category, CreateCategoryRequest> =
         create: createCategoryApi,
         update: updateCategoryApi,
         delete: deleteCategoryApi,
-        // Bulk operations not yet implemented for categories
+        createBulk: createCategoriesBulkApi,
+        deleteBulk: (ids) => deleteCategoriesBulkApi(ids.map(Number)),
     },
 
     columns: [

@@ -1,16 +1,22 @@
 <script lang="ts">
 	import { Button } from "$lib/components/ui/button";
-	import { Plus, Pencil, Trash2, Package } from "@lucide/svelte";
+	import { Plus, Pencil, Trash2, Package, Tags } from "@lucide/svelte";
 	import { toast } from "svelte-sonner";
+	import { messageBox } from "$lib/utils/message-box";
 	import {
 		type ProductUnit,
 		type CreateProductUnitRequest,
+		type Tag,
 		getProductUnitsApi,
 		createProductUnitApi,
 		updateProductUnitApi,
-		deleteProductUnitApi
+		deleteProductUnitApi,
+		getProductUnitTagsApi,
+		setProductUnitTagsApi,
+		getTagsApi
 	} from "$lib/api/client";
 	import ProductUnitFormDialog from "./product-unit-form-dialog.svelte";
+	import ProductUnitTagsDialog from "./product-unit-tags-dialog.svelte";
 
 	let {
 		productId,
@@ -27,6 +33,8 @@
 	let formDialogOpen = $state(false);
 	let formLoading = $state(false);
 	let editingUnit = $state<ProductUnit | null>(null);
+	let tagsDialogOpen = $state(false);
+	let managingTagsUnit = $state<ProductUnit | null>(null);
 
 	// Load units on mount
 	$effect(() => {
@@ -58,7 +66,17 @@
 	}
 
 	async function handleDelete(unit: ProductUnit) {
-		if (!confirm(`确定要删除单位"${unit.unit_name}"吗？`)) {
+		// Prevent deleting default unit
+		if (unit.is_default) {
+			toast.error("默认单位由系统自动管理，无法删除");
+			return;
+		}
+
+		const confirmed = await messageBox.confirm(
+			`确定要删除单位"${unit.unit_name}"吗？`,
+			'确认删除'
+		);
+		if (!confirmed) {
 			return;
 		}
 
@@ -66,9 +84,9 @@
 			await deleteProductUnitApi(unit.id);
 			toast.success("删除成功");
 			await loadUnits();
-		} catch (error) {
+		} catch (error: any) {
 			console.error("Failed to delete unit:", error);
-			toast.error("删除失败");
+			toast.error(error.message || "删除失败");
 		}
 	}
 
@@ -90,6 +108,11 @@
 		} finally {
 			formLoading = false;
 		}
+	}
+
+	function handleManageTags(unit: ProductUnit) {
+		managingTagsUnit = unit;
+		tagsDialogOpen = true;
 	}
 
 	function getLevelBadge(level: number): string {
@@ -154,7 +177,8 @@
 						<th class="px-4 py-3 whitespace-nowrap min-w-37.5">描述</th>
 						<th class="px-4 py-3 whitespace-nowrap w-25">价格系数</th>
 						<th class="px-4 py-3 whitespace-nowrap min-w-35">属性</th>
-						<th class="px-4 py-3 whitespace-nowrap w-25 text-right">操作</th>
+						<th class="px-4 py-3 whitespace-nowrap min-w-30">标签</th>
+						<th class="px-4 py-3 whitespace-nowrap w-30 text-right">操作</th>
 					</tr>
 				</thead>
 				<tbody class="divide-y">
@@ -166,12 +190,7 @@
 								</span>
 							</td>
 							<td class="px-4 py-3 font-medium">
-								<div class="flex items-center gap-2">
-									<span>{unit.unit_name}</span>
-									{#if unit.is_default}
-										<span class="inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium rounded border border-border bg-background whitespace-nowrap">默认</span>
-									{/if}
-								</div>
+								<span>{unit.unit_name}</span>
 							</td>
 							<td class="px-4 py-3 whitespace-nowrap">
 								<span class="font-mono">{formatFloat(unit.conversion_factor)}</span>
@@ -198,7 +217,21 @@
 									{#if unit.is_salable}
 										<span class="inline-flex items-center px-2 py-1 text-xs font-medium rounded border border-border whitespace-nowrap">可销售</span>
 									{/if}
+                                    {#if unit.tier_prices && unit.tier_prices.length > 0}
+                                        <span class="inline-flex items-center px-2 py-1 text-xs font-medium rounded border border-blue-200 bg-blue-50 text-blue-700 whitespace-nowrap dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800">阶梯价</span>
+                                    {/if}
 								</div>
+							</td>
+							<td class="px-4 py-3">
+								<Button
+									variant="outline"
+									size="sm"
+									onclick={() => handleManageTags(unit)}
+									class="h-8"
+								>
+									<Tags class="h-3.5 w-3.5 mr-1" />
+									管理标签
+								</Button>
 							</td>
 							<td class="px-4 py-3 text-right">
 								<div class="flex justify-end gap-2">
@@ -206,6 +239,7 @@
 										variant="ghost"
 										size="sm"
 										onclick={() => handleEdit(unit)}
+										title="编辑"
 									>
 										<Pencil class="h-4 w-4" />
 									</Button>
@@ -213,7 +247,9 @@
 										variant="ghost"
 										size="sm"
 										onclick={() => handleDelete(unit)}
+										disabled={unit.is_default}
 										class="text-destructive hover:text-destructive"
+										title={unit.is_default ? "默认单位由系统自动管理" : "删除"}
 									>
 										<Trash2 class="h-4 w-4" />
 									</Button>
@@ -231,7 +267,7 @@
 				<ul class="list-disc list-inside mt-1 space-y-1">
 					<li>转换系数：该单位包含多少个基本单位（如：1箱 = 100个，转换系数为100）</li>
 					<li>价格系数：用于调整该单位的价格，通常为1.0（实际价格 = 基本单价 × 转换系数 × 价格系数）</li>
-					<li>默认单位：在显示和计算时优先使用的单位</li>
+					<li>默认单位：在显示和计算时优先使用的单位，<strong>由系统自动创建和管理，无法手动修改或删除</strong></li>
 				</ul>
 			</div>
 		{/if}
@@ -244,4 +280,9 @@
 	initialData={editingUnit}
 	isLoading={formLoading}
 	onSubmit={handleSubmit}
+/>
+
+<ProductUnitTagsDialog
+	bind:open={tagsDialogOpen}
+	productUnit={managingTagsUnit}
 />

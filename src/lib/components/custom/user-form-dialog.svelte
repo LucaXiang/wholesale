@@ -20,13 +20,15 @@
     const createSchema = z.object({
         username: z.string().min(1, "用户名不能为空").max(100, "用户名过长"),
         password: z.string().min(6, "密码至少6位"),
-        permissions: z.array(z.string()).optional()
+        permissions: z.array(z.string()).optional(),
+        customer_group_id: z.number().int().positive().nullable().optional()
     });
 
     // Schema for update - no password field
     const updateSchema = z.object({
         username: z.string().min(1, "用户名不能为空").max(100, "用户名过长"),
-        permissions: z.array(z.string()).optional()
+        permissions: z.array(z.string()).optional(),
+        customer_group_id: z.number().int().positive().nullable().optional()
     });
 
 	const formConfig = $derived<FormConfig<any>>({
@@ -35,7 +37,8 @@
         defaultData: {
             username: "",
             password: "",
-            permissions: []
+            permissions: [],
+            customer_group_id: null
         },
         schema: initialData ? updateSchema : createSchema,
         tabs: [
@@ -43,24 +46,31 @@
                 id: "basic",
                 label: "基本信息",
                 fields: [
-                    { 
-                        name: "username", 
-                        label: "用户名", 
-                        required: true, 
+                    {
+                        name: "username",
+                        label: "用户名",
+                        required: true,
                         placeholder: "请输入用户名",
                         readonly: !!initialData // Prevent changing username on edit if backend doesn't support it or for safety
                     },
                     // Password field only shown when creating
-                    ...(initialData ? [] : [{ 
-                        name: "password", 
-                        label: "密码", 
-                        type: "password" as const, 
-                        required: true, 
-                        placeholder: "请输入密码" 
+                    ...(initialData ? [] : [{
+                        name: "password",
+                        label: "密码",
+                        type: "password" as const,
+                        required: true,
+                        placeholder: "请输入密码"
                     }]),
-                    { 
-                        name: "permissions", 
-                        label: "权限", 
+                    {
+                        name: "customer_group_id",
+                        label: "客户组",
+                        type: "customer_group" as const,
+                        placeholder: "选择客户组（可选）",
+                        description: "为用户关联客户组"
+                    },
+                    {
+                        name: "permissions",
+                        label: "权限",
                         type: "permissions" as const,
                         placeholder: "选择权限",
                         description: "选择用户权限"

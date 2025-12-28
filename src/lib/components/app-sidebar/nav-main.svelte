@@ -4,17 +4,21 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/stores";
 	import { appNavItems, type AppNavKey, type Permission } from "$lib/navigation/app-nav";
-	import { LayoutDashboard, Package, ShoppingCart, Users, Settings, Tag, Truck, FolderTree, UserCog, Scan } from "@lucide/svelte";
+	import { LayoutDashboard, Package, ShoppingCart, Users, Settings, Tag, Tags, Truck, FolderTree, UserCog, UsersRound, Layers, Receipt, Search } from "@lucide/svelte";
 
 	const iconByKey = {
 		dashboard: LayoutDashboard,
 		inventory: Package,
 		products: Tag,
-        categories: FolderTree,
+		categories: FolderTree,
+		tags: Tags,
 		suppliers: Truck,
 		orders: ShoppingCart,
 		customers: Users,
-		"barcode-test": Scan,
+		customer_groups: UsersRound,
+		tier_prices: Layers,
+		pricing_rules: Receipt,
+		quick_query: Search,
 		users: UserCog,
 		settings: Settings,
 	} satisfies Record<AppNavKey, typeof LayoutDashboard>;

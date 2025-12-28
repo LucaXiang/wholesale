@@ -4,6 +4,10 @@
 	import { generateEAN13 } from "$lib/utils/barcode";
 	import GenericFormDialog from "./generic-form-dialog.svelte";
 	import type { FormConfig } from "$lib/types/form";
+    import * as Table from "$lib/components/ui/table";
+    import { Button } from "$lib/components/ui/button";
+    import { Input } from "$lib/components/ui/input";
+    import { Plus, Trash2 } from "@lucide/svelte";
 
 	type ProductUnitFormData = CreateProductUnitRequest;
 
@@ -75,7 +79,8 @@
 						type: "number",
 						required: true,
 						placeholder: "0",
-						description: "0=基本单位，数字越大层级越高"
+						description: "0=基本单位，数字越大层级越高",
+						disabled: initialData?.is_default
 					},
 					{
 						name: "conversion_factor",
@@ -83,7 +88,8 @@
 						type: "number",
 						required: true,
 						placeholder: "1",
-						description: "该单位等于多少基本单位（如：1箱=100个，则填100）"
+						description: "该单位等于多少基本单位（如：1箱=100个，则填100）",
+						disabled: initialData?.is_default
 					},
 					{
 						name: "barcode",
@@ -131,13 +137,100 @@
 						name: "is_default",
 						label: "默认单位",
 						type: "switch",
-						description: "设为该产品的默认显示单位"
+						description: "设为该产品的默认显示单位",
+						disabled: initialData?.is_default
 					}
 				]
-			}
+			},
+            {
+                id: "tier_prices",
+                label: "阶梯价格"
+            }
 		]
 	});
+
+    function addTierPrice(formData: ProductUnitFormData) {
+        if (!formData.tier_prices) {
+            formData.tier_prices = [];
+        }
+        formData.tier_prices.push({ min_quantity: 1, price: 0 });
+    }
+
+    function removeTierPrice(formData: ProductUnitFormData, index: number) {
+        if (formData.tier_prices) {
+            formData.tier_prices.splice(index, 1);
+        }
+    }
 </script>
+
+{#snippet tierPricesTab(formData: ProductUnitFormData, errors: Record<string, string[]>)}
+    <div class="space-y-4">
+        <div class="flex justify-between items-center">
+            <p class="text-sm text-muted-foreground">设置不同购买数量下的优惠价格。</p>
+            <Button size="sm" variant="outline" onclick={() => addTierPrice(formData)}>
+                <Plus class="mr-2 h-4 w-4" />
+                添加阶梯价
+            </Button>
+        </div>
+
+        {#if !formData.tier_prices || formData.tier_prices.length === 0}
+            <div class="p-8 text-center text-muted-foreground border rounded-lg bg-muted/10 border-dashed">
+                暂无阶梯价格
+            </div>
+        {:else}
+            <div class="border rounded-md">
+                <Table.Root>
+                    <Table.Header>
+                        <Table.Row>
+                            <Table.Head>最小数量</Table.Head>
+                            <Table.Head>单价</Table.Head>
+                                    <Table.Head class="w-12.5"></Table.Head>
+                                </Table.Row>
+                            </Table.Header>
+                    <Table.Body>
+                        {#each formData.tier_prices as tier, i}
+                            <Table.Row>
+                                <Table.Cell>
+                                    <Input 
+                                        type="number" 
+                                        bind:value={tier.min_quantity} 
+                                        min="1"
+                                        class="h-8 w-full"
+                                    />
+                                </Table.Cell>
+                                <Table.Cell>
+                                    <Input 
+                                        type="number" 
+                                        bind:value={tier.price} 
+                                        min="0"
+                                        step="0.01"
+                                        class="h-8 w-full"
+                                    />
+                                </Table.Cell>
+                                <Table.Cell>
+                                    <Button 
+                                        variant="ghost" 
+                                        size="icon" 
+                                        class="h-8 w-8 text-destructive hover:text-destructive" 
+                                        onclick={() => removeTierPrice(formData, i)}
+                                    >
+                                        <Trash2 class="h-4 w-4" />
+                                    </Button>
+                                </Table.Cell>
+                            </Table.Row>
+                        {/each}
+                    </Table.Body>
+                </Table.Root>
+            </div>
+        {/if}
+        
+        {#if errors?.tier_prices}
+             <p class="text-[0.8rem] font-medium text-destructive mt-1.5">
+                {errors.tier_prices[0]}
+            </p>
+        {/if}
+    </div>
+{/snippet}
 
 <GenericFormDialog
 	bind:open
@@ -146,4 +239,5 @@
 	{isLoading}
 	onSubmit={handleSubmit}
 	className="sm:max-w-4xl"
+    customTabs={{ tier_prices: tierPricesTab }}
 />

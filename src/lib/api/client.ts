@@ -1,5 +1,16 @@
 // API Client for communicating with the backend
 import { toast } from 'svelte-sonner';
+import {
+	TagSchema,
+	TagWithUsageSchema,
+	type Tag,
+	type TagWithUsage,
+	type CreateTagRequest,
+	type UpdateTagRequest
+} from './schemas';
+
+// Re-export tag types for convenience
+export type { Tag, TagWithUsage, CreateTagRequest, UpdateTagRequest };
 
 let API_BASE: string | null = null;
 
@@ -76,7 +87,6 @@ export async function apiRequest<T>(
 			} catch {
 				// Failed to parse error response
 				const apiError = new ApiError('请求失败', response.status, 'UNKNOWN_ERROR');
-				showErrorToast(apiError);
 				throw apiError;
 			}
 
@@ -95,9 +105,6 @@ export async function apiRequest<T>(
 			const errorCode = error.error?.code || error.code;
 			const apiError = new ApiError(errorMessage, response.status, errorCode);
 
-			// Show toast based on status code
-			showErrorToast(apiError);
-
 			// Trigger auth:unauthorized event for 401
 			if (response.status === 401 && typeof window !== 'undefined') {
 				window.dispatchEvent(new CustomEvent('auth:unauthorized'));
@@ -106,7 +113,20 @@ export async function apiRequest<T>(
 			throw apiError;
 		}
 
-		return response.json();
+		if (response.status === 204) {
+			return undefined as unknown as T;
+		}
+
+		const text = await response.text();
+		if (!text) {
+			return undefined as unknown as T;
+		}
+
+		try {
+			return JSON.parse(text);
+		} catch {
+			throw new ApiError('Invalid JSON response', response.status, 'PARSE_ERROR');
+		}
 	} catch (error) {
 		// Handle network errors (fetch failed, timeout, etc.)
 		if (error instanceof TypeError) {
@@ -194,9 +214,34 @@ import {
 	CustomerSchema,
 	PaginatedCustomerSchema,
 	CategorySchema,
+	PaginatedInventoryRecordSchema,
 	InventoryRecordSchema,
 	UserSchema,
 	PaginatedUserSchema,
+	// Pricing system types
+	type CustomerGroup,
+	type CreateCustomerGroupRequest,
+	type UpdateCustomerGroupRequest,
+	type TierPrice,
+	type CreateTierPriceRequest,
+	type UpdateTierPriceRequest,
+	type BatchCreateTierPricesRequest,
+	type PricingRule,
+	type CreatePricingRuleRequest,
+	type UpdatePricingRuleRequest,
+	type PriceCalculationResponse,
+	type DetailedPriceCalculationResponse,
+	type CalculatePriceRequest,
+	type BatchCalculatePriceRequest,
+	type BatchPriceCalculationResponse,
+	type TargetType,
+	type Scope,
+	CustomerGroupSchema,
+	TierPriceSchema,
+	PricingRuleSchema,
+	PriceCalculationResponseSchema,
+	DetailedPriceCalculationResponseSchema,
+	BatchPriceCalculationResponseSchema,
 } from './schemas';
 
 // Re-export types for backward compatibility
@@ -222,12 +267,33 @@ export type {
 	InventoryRecord,
 	CreateInventoryRecordRequest,
 	UpdateInventoryRecordRequest,
+	PaginatedInventoryRecordResponse,
 	User,
 	CreateUserRequest,
 	UpdateUserRequest,
 	PaginatedUserResponse,
 	PaginatedCustomerResponse,
+	// Pricing system
+	CustomerGroup,
+	CreateCustomerGroupRequest,
+	UpdateCustomerGroupRequest,
+	TierPrice,
+	CreateTierPriceRequest,
+	UpdateTierPriceRequest,
+	BatchCreateTierPricesRequest,
+	PricingRule,
+	CreatePricingRuleRequest,
+	UpdatePricingRuleRequest,
+	PriceCalculationResponse,
+	DetailedPriceCalculationResponse,
+	CalculatePriceRequest,
+	BatchCalculatePriceRequest,
+	BatchPriceCalculationResponse,
+	TargetType,
+	Scope,
 };
+
+import { type PaginatedInventoryRecordResponse } from './schemas';
 
 // ===== Auth API =====
 
@@ -275,12 +341,16 @@ export async function getSuppliersApi(params?: {
 	pageSize?: number;
 	search?: string;
 	searchKey?: string;
+	sortBy?: string;
+	sortOrder?: number;
 }): Promise<PaginatedSupplierResponse> {
 	const query = new URLSearchParams();
 	if (params?.page) query.append('page', params.page.toString());
 	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
 	if (params?.search) query.append('search', params.search);
 	if (params?.searchKey) query.append('search_key', params.searchKey);
+	if (params?.sortBy) query.append('sort_by', params.sortBy);
+	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
 
 	const data = await apiRequest<PaginatedSupplierResponse>(`/suppliers?${query.toString()}`);
 	// Runtime validation
@@ -334,12 +404,16 @@ export async function getCustomersApi(params?: {
 	pageSize?: number;
 	search?: string;
 	searchKey?: string;
+	sortBy?: string;
+	sortOrder?: number;
 }): Promise<PaginatedCustomerResponse> {
 	const query = new URLSearchParams();
 	if (params?.page) query.append('page', params.page.toString());
 	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
 	if (params?.search) query.append('search', params.search);
 	if (params?.searchKey) query.append('search_key', params.searchKey);
+	if (params?.sortBy) query.append('sort_by', params.sortBy);
+	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
 
 	const data = await apiRequest<PaginatedCustomerResponse>(`/customers?${query.toString()}`);
 	// Runtime validation
@@ -393,12 +467,16 @@ export async function getProductsApi(params?: {
 	pageSize?: number;
 	search?: string;
 	searchKey?: string;
+	sortBy?: string;
+	sortOrder?: number;
 }): Promise<PaginatedProductWithRelationsResponse> {
 	const query = new URLSearchParams();
 	if (params?.page) query.append('page', params.page.toString());
 	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
 	if (params?.search) query.append('search', params.search);
 	if (params?.searchKey) query.append('search_key', params.searchKey);
+	if (params?.sortBy) query.append('sort_by', params.sortBy);
+	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
 
 	const data = await apiRequest<PaginatedProductWithRelationsResponse>(
 		`/products?${query.toString()}`
@@ -502,10 +580,25 @@ export async function createProductUnitsBulkApi(units: CreateProductUnitRequest[
 
 // ===== Inventory Records API =====
 
-export async function getInventoryRecordsApi(): Promise<InventoryRecord[]> {
-	const data = await apiRequest<InventoryRecord[]>('/inventory-records');
+export async function getInventoryRecordsApi(params?: {
+	page?: number;
+	pageSize?: number;
+	search?: string;
+	searchKey?: string;
+	sortBy?: string;
+	sortOrder?: number;
+}): Promise<PaginatedInventoryRecordResponse> {
+	const query = new URLSearchParams();
+	if (params?.page) query.append('page', params.page.toString());
+	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
+	if (params?.search) query.append('search', params.search);
+	if (params?.searchKey) query.append('search_key', params.searchKey);
+	if (params?.sortBy) query.append('sort_by', params.sortBy);
+	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
+
+	const data = await apiRequest<PaginatedInventoryRecordResponse>(`/inventory-records?${query.toString()}`);
 	// Runtime validation
-	return data.map((item) => InventoryRecordSchema.parse(item));
+	return PaginatedInventoryRecordSchema.parse(data);
 }
 
 export async function getInventoryRecordApi(id: number): Promise<InventoryRecord> {
@@ -574,6 +667,103 @@ export async function deleteCategoryApi(id: number): Promise<void> {
 	});
 }
 
+export async function createCategoriesBulkApi(items: CreateCategoryRequest[]): Promise<Category[]> {
+	return apiRequest<Category[]>('/categories/bulk', {
+		method: 'POST',
+		body: JSON.stringify({ items }),
+	});
+}
+
+export async function deleteCategoriesBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/categories', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+
+// ===== Tags API =====
+export async function getTagsApi(): Promise<Tag[]> {
+	const data = await apiRequest<Tag[]>('/tags');
+	return data.map((item) => TagSchema.parse(item));
+}
+
+export async function getTagsWithUsageApi(): Promise<TagWithUsage[]> {
+	const data = await apiRequest<TagWithUsage[]>('/tags/with-usage');
+	return data.map((item) => TagWithUsageSchema.parse(item));
+}
+
+export async function getTagApi(id: number): Promise<Tag> {
+	const data = await apiRequest<Tag>(`/tags/${id}`);
+	return TagSchema.parse(data);
+}
+
+export async function createTagApi(data: CreateTagRequest): Promise<Tag> {
+	const result = await apiRequest<Tag>('/tags', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return TagSchema.parse(result);
+}
+
+export async function updateTagApi(id: number, data: UpdateTagRequest): Promise<Tag> {
+	const result = await apiRequest<Tag>(`/tags/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data)
+	});
+	return TagSchema.parse(result);
+}
+
+export async function deleteTagApi(id: number): Promise<void> {
+	return apiRequest<void>(`/tags/${id}`, {
+		method: 'DELETE'
+	});
+}
+
+export async function createTagsBulkApi(items: CreateTagRequest[]): Promise<Tag[]> {
+	return apiRequest<Tag[]>('/tags/bulk', {
+		method: 'POST',
+		body: JSON.stringify({ items }),
+	});
+}
+
+export async function deleteTagsBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/tags', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+
+// 产品单位标签关联 API
+export async function getProductUnitTagsApi(productUnitId: number): Promise<Tag[]> {
+	const data = await apiRequest<Tag[]>(`/product-units/${productUnitId}/tags`);
+	return data.map((item) => TagSchema.parse(item));
+}
+
+export async function setProductUnitTagsApi(
+	productUnitId: number,
+	tagIds: number[]
+): Promise<void> {
+	return apiRequest<void>(`/product-units/${productUnitId}/tags`, {
+		method: 'PUT',
+		body: JSON.stringify({ tag_ids: tagIds })
+	});
+}
+
+export async function addProductUnitTagApi(productUnitId: number, tagId: number): Promise<void> {
+	return apiRequest<void>(`/product-units/${productUnitId}/tags/${tagId}`, {
+		method: 'POST'
+	});
+}
+
+export async function removeProductUnitTagApi(
+	productUnitId: number,
+	tagId: number
+): Promise<void> {
+	return apiRequest<void>(`/product-units/${productUnitId}/tags/${tagId}`, {
+		method: 'DELETE'
+	});
+}
+
 // ===== Users API =====
 
 export async function getUsersApi(params?: {
@@ -581,12 +771,16 @@ export async function getUsersApi(params?: {
 	pageSize?: number;
 	search?: string;
 	searchKey?: string;
+	sortBy?: string;
+	sortOrder?: number;
 }): Promise<PaginatedUserResponse> {
 	const query = new URLSearchParams();
 	if (params?.page) query.append('page', params.page.toString());
 	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
 	if (params?.search) query.append('search', params.search);
 	if (params?.searchKey) query.append('search_key', params.searchKey);
+	if (params?.sortBy) query.append('sort_by', params.sortBy);
+	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
 
 	const data = await apiRequest<PaginatedUserResponse>(`/users?${query.toString()}`);
 	return PaginatedUserSchema.parse(data);
@@ -622,5 +816,223 @@ export async function deleteUsersBulkApi(ids: number[]): Promise<void> {
 		method: 'DELETE',
 		body: JSON.stringify({ ids }),
 	});
+}
+
+// ===== Pricing System API =====
+
+// Customer Groups
+export async function getCustomerGroupsApi(): Promise<CustomerGroup[]> {
+	const data = await apiRequest<CustomerGroup[]>('/customer-groups');
+	return data.map((item) => CustomerGroupSchema.parse(item));
+}
+
+export async function getCustomerGroupsWithHierarchyApi(): Promise<CustomerGroup[]> {
+	const data = await apiRequest<CustomerGroup[]>('/customer-groups/hierarchy');
+	return data.map((item) => CustomerGroupSchema.parse(item));
+}
+
+export async function getCustomerGroupApi(id: number): Promise<CustomerGroup> {
+	const data = await apiRequest<CustomerGroup>(`/customer-groups/${id}`);
+	return CustomerGroupSchema.parse(data);
+}
+
+export async function getCustomerGroupAncestorsApi(id: number): Promise<CustomerGroup[]> {
+	const data = await apiRequest<CustomerGroup[]>(`/customer-groups/${id}/ancestors`);
+	return data.map((item) => CustomerGroupSchema.parse(item));
+}
+
+export async function getCustomerGroupDescendantsApi(id: number): Promise<CustomerGroup[]> {
+	const data = await apiRequest<CustomerGroup[]>(`/customer-groups/${id}/descendants`);
+	return data.map((item) => CustomerGroupSchema.parse(item));
+}
+
+export async function createCustomerGroupApi(
+	data: CreateCustomerGroupRequest
+): Promise<CustomerGroup> {
+	const result = await apiRequest<CustomerGroup>('/customer-groups', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return CustomerGroupSchema.parse(result);
+}
+
+export async function updateCustomerGroupApi(
+	id: number,
+	data: UpdateCustomerGroupRequest
+): Promise<CustomerGroup> {
+	const result = await apiRequest<CustomerGroup>(`/customer-groups/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data)
+	});
+	return CustomerGroupSchema.parse(result);
+}
+
+export async function deleteCustomerGroupApi(id: number): Promise<void> {
+	return apiRequest<void>(`/customer-groups/${id}`, {
+		method: 'DELETE'
+	});
+}
+
+export async function createCustomerGroupsBulkApi(items: CreateCustomerGroupRequest[]): Promise<CustomerGroup[]> {
+	return apiRequest<CustomerGroup[]>('/customer-groups/bulk', {
+		method: 'POST',
+		body: JSON.stringify({ items }),
+	});
+}
+
+export async function deleteCustomerGroupsBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/customer-groups', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+
+// Tier Prices
+export async function getTierPricesApi(productUnitId?: number): Promise<TierPrice[]> {
+	const query = productUnitId ? `?product_unit_id=${productUnitId}` : '';
+	const data = await apiRequest<TierPrice[]>(`/tier-prices${query}`);
+	return data.map((item) => TierPriceSchema.parse(item));
+}
+
+export async function getTierPriceApi(id: number): Promise<TierPrice> {
+	const data = await apiRequest<TierPrice>(`/tier-prices/${id}`);
+	return TierPriceSchema.parse(data);
+}
+
+export async function createTierPriceApi(data: CreateTierPriceRequest): Promise<TierPrice> {
+	const result = await apiRequest<TierPrice>('/tier-prices', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return TierPriceSchema.parse(result);
+}
+
+export async function batchCreateTierPricesApi(
+	data: BatchCreateTierPricesRequest
+): Promise<TierPrice[]> {
+	const result = await apiRequest<TierPrice[]>('/tier-prices/batch', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return result.map((item) => TierPriceSchema.parse(item));
+}
+
+export async function updateTierPriceApi(
+	id: number,
+	data: UpdateTierPriceRequest
+): Promise<TierPrice> {
+	const result = await apiRequest<TierPrice>(`/tier-prices/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data)
+	});
+	return TierPriceSchema.parse(result);
+}
+
+export async function deleteTierPriceApi(id: number): Promise<void> {
+	return apiRequest<void>(`/tier-prices/${id}`, {
+		method: 'DELETE'
+	});
+}
+
+export async function deleteTierPricesBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/tier-prices', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+
+// Pricing Rules
+export async function getPricingRulesApi(params?: {
+	target_type?: TargetType;
+	target_id?: number;
+	scope?: Scope;
+	scope_id?: number;
+}): Promise<PricingRule[]> {
+	const query = new URLSearchParams();
+	if (params?.target_type) query.append('target_type', params.target_type);
+	if (params?.target_id) query.append('target_id', params.target_id.toString());
+	if (params?.scope) query.append('scope', params.scope);
+	if (params?.scope_id) query.append('scope_id', params.scope_id.toString());
+
+	const queryString = query.toString();
+	const data = await apiRequest<PricingRule[]>(
+		`/pricing-rules${queryString ? '?' + queryString : ''}`
+	);
+	return data.map((item) => PricingRuleSchema.parse(item));
+}
+
+export async function getPricingRuleApi(id: number): Promise<PricingRule> {
+	const data = await apiRequest<PricingRule>(`/pricing-rules/${id}`);
+	return PricingRuleSchema.parse(data);
+}
+
+export async function createPricingRuleApi(data: CreatePricingRuleRequest): Promise<PricingRule> {
+	const result = await apiRequest<PricingRule>('/pricing-rules', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return PricingRuleSchema.parse(result);
+}
+
+export async function updatePricingRuleApi(
+	id: number,
+	data: UpdatePricingRuleRequest
+): Promise<PricingRule> {
+	const result = await apiRequest<PricingRule>(`/pricing-rules/${id}`, {
+		method: 'PUT',
+		body: JSON.stringify(data)
+	});
+	return PricingRuleSchema.parse(result);
+}
+
+export async function deletePricingRuleApi(id: number): Promise<void> {
+	return apiRequest<void>(`/pricing-rules/${id}`, {
+		method: 'DELETE'
+	});
+}
+
+export async function createPricingRulesBulkApi(items: CreatePricingRuleRequest[]): Promise<PricingRule[]> {
+	return apiRequest<PricingRule[]>('/pricing-rules/bulk', {
+		method: 'POST',
+		body: JSON.stringify({ items }),
+	});
+}
+
+export async function deletePricingRulesBulkApi(ids: number[]): Promise<void> {
+	return apiRequest<void>('/pricing-rules', {
+		method: 'DELETE',
+		body: JSON.stringify({ ids }),
+	});
+}
+
+// Price Calculation
+export async function calculatePriceApi(
+	data: CalculatePriceRequest
+): Promise<PriceCalculationResponse> {
+	const result = await apiRequest<PriceCalculationResponse>('/pricing/calculate', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return PriceCalculationResponseSchema.parse(result);
+}
+
+export async function calculatePriceDetailedApi(
+	data: CalculatePriceRequest
+): Promise<DetailedPriceCalculationResponse> {
+	const result = await apiRequest<DetailedPriceCalculationResponse>('/pricing/calculate-detailed', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return DetailedPriceCalculationResponseSchema.parse(result);
+}
+
+export async function calculateBatchPricesApi(
+	data: BatchCalculatePriceRequest
+): Promise<BatchPriceCalculationResponse> {
+	const result = await apiRequest<BatchPriceCalculationResponse>('/pricing/calculate-batch', {
+		method: 'POST',
+		body: JSON.stringify(data)
+	});
+	return BatchPriceCalculationResponseSchema.parse(result);
 }
 

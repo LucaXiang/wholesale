@@ -12,7 +12,20 @@ export const usersPageConfig: CrudPageConfig<User, CreateUserRequest | UpdateUse
     
     // API Hooks
     apis: {
-        list: getUsersApi,
+        list: async (params) => {
+            const res = await getUsersApi({
+                page: params.page,
+                pageSize: params.pageSize,
+                search: params.search,
+                searchKey: params.searchKey,
+                sortBy: params.sortBy,
+                sortOrder: params.sortOrder,
+            });
+            return {
+                items: res.items,
+                total: res.total,
+            };
+        },
         create: (data) => {
             const req = { ...data } as any;
             if (typeof req.permissions === 'string') {

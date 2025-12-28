@@ -9,6 +9,7 @@ export interface CsvFieldConfig {
     maxLength?: number;
     type?: 'string' | 'number' | 'boolean'; // Default is 'string'
     validate?: (value: any) => string | null; // Returns error message or null
+    formatter?: (value: any, row?: any) => string | number | boolean; // Optional formatter for export
 }
 
 export interface TableOperationsConfig<T, CreateReq> {
@@ -54,7 +55,12 @@ export class TableOperations<T = any, CreateReq = any> {
         const data = state.data.map(item => {
             const row: any = {};
             csvFields.forEach(f => {
-                row[f.header] = (item as any)[f.key];
+                const rawValue = (item as any)[f.key];
+                if (f.formatter) {
+                    row[f.header] = f.formatter(rawValue, item);
+                } else {
+                    row[f.header] = rawValue;
+                }
             });
             return row;
         });
@@ -180,7 +186,11 @@ export class TableOperations<T = any, CreateReq = any> {
                 csvFields.forEach(field => {
                     // Use the header as key for CSV
                     const value = item[field.key];
-                    row[field.header] = value === null || value === undefined ? "" : value;
+                    if (field.formatter) {
+                        row[field.header] = field.formatter(value, item);
+                    } else {
+                        row[field.header] = value === null || value === undefined ? "" : value;
+                    }
                 });
                 return row;
             });
@@ -227,7 +237,11 @@ export class TableOperations<T = any, CreateReq = any> {
                 const row: any = {};
                 csvFields.forEach(field => {
                     const value = item[field.key];
-                    row[field.header] = value === null || value === undefined ? "" : value;
+                    if (field.formatter) {
+                        row[field.header] = field.formatter(value, item);
+                    } else {
+                        row[field.header] = value === null || value === undefined ? "" : value;
+                    }
                 });
                 return row;
             });

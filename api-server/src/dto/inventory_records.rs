@@ -20,6 +20,25 @@ pub struct UpdateInventoryRecordRequest {
     pub note: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct InventoryRecordListRequest {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+    pub search: Option<String>,
+    pub search_key: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PaginatedInventoryRecordResponse {
+    pub items: Vec<InventoryRecordResponse>,
+    pub total: i64,
+    pub page: i64,
+    pub page_size: i64,
+    pub total_pages: i64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct InventoryRecordResponse {
     pub id: i64,
@@ -29,6 +48,9 @@ pub struct InventoryRecordResponse {
     pub unit_price: Decimal,
     pub total_price: Decimal,
     pub note: Option<String>,
+    pub product_name: Option<String>,
+    pub product_sku: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl From<crate::db::models::InventoryRecord> for InventoryRecordResponse {
@@ -41,6 +63,27 @@ impl From<crate::db::models::InventoryRecord> for InventoryRecordResponse {
             unit_price: record.unit_price,
             total_price: record.total_price,
             note: record.note,
+            product_name: None,
+            product_sku: None,
+            created_at: record.created_at,
         }
     }
 }
+
+impl From<crate::db::models::InventoryRecordWithProduct> for InventoryRecordResponse {
+    fn from(record: crate::db::models::InventoryRecordWithProduct) -> Self {
+        Self {
+            id: record.id,
+            product_id: record.product_id,
+            record_type: record.record_type,
+            quantity: record.quantity,
+            unit_price: record.unit_price,
+            total_price: record.total_price,
+            note: record.note,
+            product_name: Some(record.product_name),
+            product_sku: Some(record.product_sku),
+            created_at: record.created_at,
+        }
+    }
+}
+

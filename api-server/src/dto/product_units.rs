@@ -1,4 +1,5 @@
 use crate::db::models::ProductUnit;
+use crate::dto::pricing::{TierPriceInput, TierPriceResponse};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,7 @@ pub struct ProductUnitResponse {
     pub is_active: bool,
     pub created_at: String,
     pub updated_at: String,
+    pub tier_prices: Option<Vec<TierPriceResponse>>,
 }
 
 impl From<ProductUnit> for ProductUnitResponse {
@@ -38,6 +40,7 @@ impl From<ProductUnit> for ProductUnitResponse {
             is_active: unit.is_active,
             created_at: unit.created_at.to_rfc3339(),
             updated_at: unit.updated_at.to_rfc3339(),
+            tier_prices: None,
         }
     }
 }
@@ -55,6 +58,7 @@ pub struct CreateProductUnitRequest {
     pub is_purchasable: Option<bool>,
     pub is_salable: Option<bool>,
     pub is_default: Option<bool>,
+    pub tier_prices: Option<Vec<TierPriceInput>>,
 }
 
 /// Request DTO for updating ProductUnit
@@ -70,4 +74,5 @@ pub struct UpdateProductUnitRequest {
     pub is_salable: Option<bool>,
     pub is_default: Option<bool>,
     pub is_active: Option<bool>,
+    pub tier_prices: Option<Vec<TierPriceInput>>,
 }

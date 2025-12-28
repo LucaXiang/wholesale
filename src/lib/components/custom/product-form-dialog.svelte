@@ -3,6 +3,7 @@
 	import { z } from "zod";
     import { generateEAN13 } from "$lib/utils/barcode";
     import GenericFormDialog from "./generic-form-dialog.svelte";
+    import TierPriceManager from "./tier-price-manager.svelte";
     import type { FormConfig, FieldOption } from "$lib/types/form";
 
     // Extend request type to include supplier_name and category_name for UI binding
@@ -83,12 +84,14 @@
             supplier_id: 0,
             supplier_name: "",
             name: "",
+            name_es: "",
             sku: "",
             product_id: 0,
             barcode: "",
             description: "",
             tax_rate: 0,
             price: 0,
+            cost_price: 0,
             stock_quantity: 0,
             category_id: 0,
             category_name: "",
@@ -97,6 +100,7 @@
         },
         schema: z.object({
             name: z.string().min(1, "名称不能为空").max(255, "名称过长"),
+            name_es: z.string().max(255, "西班牙语名称过长").optional(),
             sku: z.string().min(1, "SKU不能为空").max(100, "SKU过长"),
             product_id: z.coerce.number().min(1, "商品ID不能为空"),
             barcode: z.string().min(1, "条码不能为空").max(50, "条码过长"),
@@ -108,6 +112,7 @@
             sub_category: z.string().optional(),
             base_unit: z.string().min(1, "基本单位不能为空").max(20, "基本单位过长"),
             price: z.coerce.number().min(0, "价格不能为负数"),
+            cost_price: z.coerce.number().min(0, "成本价不能为负数").optional().default(0),
             tax_rate: z.coerce.number().min(0, "税率不能为负数").max(100, "税率不能超过100%"),
             stock_quantity: z.coerce.number().int("库存必须为整数").min(0, "库存不能为负数"),
             description: z.string().optional()
@@ -117,9 +122,10 @@
                 id: "basic",
                 label: "基本信息",
                 fields: [
-                    { name: "name", label: "名称", required: true, placeholder: "请输入商品名称", className: "col-span-2" },
+                    { name: "name", label: "名称", required: true, placeholder: "请输入商品名称", className: "col-span-1" },
+                    { name: "name_es", label: "西班牙语名称", placeholder: "Nombre en Español", className: "col-span-1" },
                     { 
-                        name: "product_id", 
+                        name: "product_id",  
                         label: "商品ID", 
                         type: "number", 
                         required: true,
@@ -165,7 +171,7 @@
                         placeholder: "请搜索并选择供应商",
                         loadOptions: searchSuppliers,
                         labelKey: "supplier_name",
-                        storageKey: "picker_history_supplier_id_v2",
+                        storageKey: "picker_history_supplier_id_v3",
                         displayFields: [
                             { key: 'contact', label: '联系人' },
                             { key: 'phone', label: '电话' }
@@ -179,7 +185,7 @@
                 label: "价格与库存",
                 fields: [
                     { name: "base_unit", label: "基本单位", required: true, placeholder: "个", description: "基本计量单位（如：个、kg、米）" },
-                    { name: "price", label: "价格", type: "number", required: true, placeholder: "0.00" },
+                    { name: "price", label: "销售价格", type: "number", required: true, placeholder: "0.00" },
                     { name: "tax_rate", label: "税率(%)", type: "number", required: true, placeholder: "0.00" },
                     { name: "stock_quantity", label: "库存", type: "number", required: true, placeholder: "0", className: "col-span-2", description: initialData ? "修改此处不会影响实际库存变动记录，仅用于修正数据" : "初始库存数量" }
                 ]

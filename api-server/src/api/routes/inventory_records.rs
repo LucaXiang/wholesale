@@ -5,10 +5,11 @@ use crate::db::repositories::inventory_records::{
 };
 use crate::db::repositories::{InventoryRecordRepository, ProductRepository};
 use crate::dto::{
-    Claims, CreateInventoryRecordRequest, InventoryRecordResponse, UpdateInventoryRecordRequest,
+    Claims, CreateInventoryRecordRequest, InventoryRecordListRequest, InventoryRecordResponse,
+    PaginatedInventoryRecordResponse, UpdateInventoryRecordRequest,
 };
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Extension, Json,
 };
 use sqlx::PgPool;
@@ -17,12 +18,35 @@ use sqlx::PgPool;
 pub async fn list_inventory_records(
     Extension(claims): Extension<Claims>,
     State(pool): State<PgPool>,
-) -> Result<Json<Vec<InventoryRecordResponse>>, ApiError> {
+    Query(query): Query<InventoryRecordListRequest>,
+) -> Result<Json<PaginatedInventoryRecordResponse>, ApiError> {
     check_permission(&claims, "inventory:read")?;
 
-    let records = InventoryRecordRepository::find_all(&pool).await?;
-    let responses: Vec<InventoryRecordResponse> = records.into_iter().map(Into::into).collect();
-    Ok(Json(responses))
+    let page = query.page.unwrap_or(1);
+    let page_size = query.page_size.unwrap_or(20);
+
+    let (items, total) = InventoryRecordRepository::find_with_filter(
+        &pool,
+        page,
+        page_size,
+        query.search,
+        query.search_key,
+        query.sort_by,
+        query.sort_order,
+    )
+    .await?;
+
+    let total_pages = (total as f64 / page_size as f64).ceil() as i64;
+
+    let response = PaginatedInventoryRecordResponse {
+        items: items.into_iter().map(Into::into).collect(),
+        total,
+        page,
+        page_size,
+        total_pages,
+    };
+
+    Ok(Json(response))
 }
 
 /// GET /api/inventory-records/:id - Get inventory record by ID

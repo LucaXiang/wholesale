@@ -1,5 +1,6 @@
 use crate::db::models::{Tag, TagWithUsage};
-use sqlx::PgPool;
+use crate::impl_soft_delete;
+use sqlx::{PgPool, QueryBuilder};
 
 pub struct TagCreateArgs<'a> {
     pub name: &'a str,
@@ -20,9 +21,8 @@ impl TagRepository {
         sqlx::query_as!(
             Tag,
             r#"
-            SELECT id, name, color, is_active, created_at, updated_at
+            SELECT id, name, color, is_system, is_active, created_at, updated_at
             FROM tags
-            WHERE is_active = true
             ORDER BY name ASC
             "#
         )
@@ -39,13 +39,13 @@ impl TagRepository {
                 t.id,
                 t.name,
                 t.color,
+                t.is_system,
                 t.is_active,
                 t.created_at,
                 t.updated_at,
                 COUNT(DISTINCT put.product_unit_id) as "usage_count!"
             FROM tags t
             LEFT JOIN product_unit_tags put ON t.id = put.tag_id
-            WHERE t.is_active = true
             GROUP BY t.id
             ORDER BY t.name ASC
             "#
@@ -59,7 +59,7 @@ impl TagRepository {
         sqlx::query_as!(
             Tag,
             r#"
-            SELECT id, name, color, is_active, created_at, updated_at
+            SELECT id, name, color, is_system, is_active, created_at, updated_at
             FROM tags
             WHERE id = $1
             "#,
@@ -74,7 +74,7 @@ impl TagRepository {
         sqlx::query_as!(
             Tag,
             r#"
-            SELECT id, name, color, is_active, created_at, updated_at
+            SELECT id, name, color, is_system, is_active, created_at, updated_at
             FROM tags
             WHERE name = $1
             "#,
@@ -91,7 +91,7 @@ impl TagRepository {
             r#"
             INSERT INTO tags (name, color)
             VALUES ($1, $2)
-            RETURNING id, name, color, is_active, created_at, updated_at
+            RETURNING id, name, color, is_system, is_active, created_at, updated_at
             "#,
             args.name,
             args.color
@@ -100,7 +100,7 @@ impl TagRepository {
         .await
     }
 
-    /// Update tag
+    /// Update tag (cannot update system tags)
     pub async fn update(
         pool: &PgPool,
         id: i64,
@@ -116,7 +116,7 @@ impl TagRepository {
                 is_active = COALESCE($4, is_active),
                 updated_at = NOW()
             WHERE id = $1
-            RETURNING id, name, color, is_active, created_at, updated_at
+            RETURNING id, name, color, is_system, is_active, created_at, updated_at
             "#,
             id,
             args.name,
@@ -127,11 +127,29 @@ impl TagRepository {
         .await
     }
 
-    /// Delete tag (soft delete)
-    pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-        sqlx::query!("UPDATE tags SET is_active = false WHERE id = $1", id)
-            .execute(pool)
-            .await?;
-        Ok(())
+    /// Bulk create tags
+    pub async fn create_bulk(
+        pool: &PgPool,
+        tags: Vec<TagCreateArgs<'_>>,
+    ) -> Result<Vec<Tag>, sqlx::Error> {
+        let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
+            "INSERT INTO tags (name, color) "
+        );
+
+        query_builder.push_values(tags, |mut b, tag| {
+            b.push_bind(tag.name)
+                .push_bind(tag.color);
+        });
+
+        query_builder.push(" RETURNING *");
+
+        query_builder
+            .build_query_as::<Tag>()
+            .fetch_all(pool)
+            .await
     }
+
 }
+
+// Implement hard delete methods using macro
+impl_soft_delete!(TagRepository, "tags");

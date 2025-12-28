@@ -1,7 +1,7 @@
 use crate::db::models::Category;
 use crate::db::repositories::SearchableRepository;
 use crate::impl_soft_delete;
-use sqlx::PgPool;
+use sqlx::{PgPool, QueryBuilder};
 
 pub struct CategoryCreateArgs<'a> {
     pub name: &'a str,
@@ -92,6 +92,28 @@ impl CategoryRepository {
         )
         .fetch_one(pool)
         .await
+    }
+
+    /// Bulk create categories
+    pub async fn create_bulk(
+        pool: &PgPool,
+        categories: Vec<CategoryCreateArgs<'_>>,
+    ) -> Result<Vec<Category>, sqlx::Error> {
+        let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
+            "INSERT INTO categories (name, description) "
+        );
+
+        query_builder.push_values(categories, |mut b, category| {
+            b.push_bind(category.name)
+                .push_bind(category.description);
+        });
+
+        query_builder.push(" RETURNING *");
+
+        query_builder
+            .build_query_as::<Category>()
+            .fetch_all(pool)
+            .await
     }
 }
 

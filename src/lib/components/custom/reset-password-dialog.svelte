@@ -17,6 +17,7 @@
     }>();
 
     let password = $state("");
+    let confirmPassword = $state("");
     let isLoading = $state(false);
 
     async function handleSubmit(e: Event) {
@@ -26,12 +27,18 @@
             return;
         }
 
+        if (password !== confirmPassword) {
+            toast.error("两次输入的密码不一致");
+            return;
+        }
+
         isLoading = true;
         try {
             await updateUserApi(userId, { password });
             toast.success(`用户 ${username} 密码重置成功`);
             open = false;
             password = "";
+            confirmPassword = "";
         } catch (error) {
             console.error(error);
             toast.error("密码重置失败: " + (error as any).message);
@@ -57,6 +64,17 @@
                     type="password"
                     placeholder="请输入新密码"
                     bind:value={password}
+                    minlength={6}
+                    required
+                />
+            </div>
+            <div class="grid gap-2">
+                <Label for="confirm-password">确认新密码</Label>
+                <Input
+                    id="confirm-password"
+                    type="password"
+                    placeholder="请再次输入新密码"
+                    bind:value={confirmPassword}
                     minlength={6}
                     required
                 />

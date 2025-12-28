@@ -12,6 +12,7 @@ pub struct CreateCustomerRequest {
     pub city: Option<String>,
     pub province: Option<String>,
     pub country: Option<String>,
+    pub customer_group_id: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +27,8 @@ pub struct UpdateCustomerRequest {
     pub city: Option<String>,
     pub province: Option<String>,
     pub country: Option<String>,
+    pub customer_group_id: Option<i64>,
+    pub is_active: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,6 +37,8 @@ pub struct CustomerListRequest {
     pub page_size: Option<i64>,
     pub search: Option<String>,
     pub search_key: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_order: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -58,6 +63,7 @@ pub struct CustomerResponse {
     pub city: Option<String>,
     pub province: Option<String>,
     pub country: Option<String>,
+    pub customer_group_id: Option<i64>,
     pub is_active: bool,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
@@ -77,6 +83,7 @@ impl From<crate::db::models::Customer> for CustomerResponse {
             city: customer.city,
             province: customer.province,
             country: customer.country,
+            customer_group_id: customer.customer_group_id,
             is_active: customer.is_active,
             created_at: customer.created_at,
             updated_at: customer.updated_at,

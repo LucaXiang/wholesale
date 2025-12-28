@@ -26,11 +26,11 @@ pub struct LoginResponse {
 /// JWT Claims
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
-    pub sub: i64,  // user_id
+    pub sub: i64, // user_id
     pub username: String,
     pub permissions: Vec<String>,
-    pub exp: i64,  // Expiration time (Unix timestamp)
-    pub iat: i64,  // Issued at (Unix timestamp)
+    pub exp: i64, // Expiration time (Unix timestamp)
+    pub iat: i64, // Issued at (Unix timestamp)
 }
 
 impl Claims {

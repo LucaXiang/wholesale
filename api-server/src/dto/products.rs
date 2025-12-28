@@ -15,6 +15,9 @@ pub struct CreateProductRequest {
     pub category_id: i64,
     pub sub_category: Option<String>,
     pub base_unit: String,
+    pub name_es: Option<String>,
+    #[serde(default)]
+    pub cost_price: Decimal,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,6 +37,8 @@ pub struct UpdateProductRequest {
     pub category_id: Option<i64>,
     pub sub_category: Option<String>,
     pub base_unit: Option<String>,
+    pub name_es: Option<String>,
+    pub cost_price: Option<Decimal>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -42,6 +47,8 @@ pub struct ProductListRequest {
     pub page_size: Option<i64>,
     pub search: Option<String>,
     pub search_key: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_order: Option<i32>, // 1 for asc, -1 for desc
 }
 
 #[derive(Debug, Serialize)]
@@ -73,6 +80,8 @@ pub struct ProductResponse {
     pub category_id: i64,
     pub sub_category: Option<String>,
     pub base_unit: String,
+    pub name_es: Option<String>,
+    pub cost_price: Decimal,
     pub is_active: bool,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
@@ -94,6 +103,8 @@ impl From<crate::db::models::Product> for ProductResponse {
             category_id: product.category_id,
             sub_category: product.sub_category,
             base_unit: product.base_unit,
+            name_es: product.name_es,
+            cost_price: product.cost_price,
             is_active: product.is_active,
             created_at: product.created_at,
             updated_at: product.updated_at,
@@ -117,6 +128,8 @@ pub struct ProductWithRelationsResponse {
     pub category_id: i64,
     pub sub_category: Option<String>,
     pub base_unit: String,
+    pub name_es: Option<String>,
+    pub cost_price: Decimal,
     pub is_active: bool,
     pub supplier_name: String,
     pub category_name: String,
@@ -140,6 +153,8 @@ impl From<crate::db::models::ProductWithRelations> for ProductWithRelationsRespo
             category_id: product.category_id,
             sub_category: product.sub_category,
             base_unit: product.base_unit,
+            name_es: product.name_es,
+            cost_price: product.cost_price,
             is_active: product.is_active,
             supplier_name: product.supplier_name,
             category_name: product.category_name,

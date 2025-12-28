@@ -28,6 +28,8 @@ export interface CrudPageConfig<TEntity extends { id: number }, TCreateRequest> 
             pageSize: number;
             search?: string;
             searchKey?: string;
+            sortBy?: string;
+            sortOrder?: number;
         }) => Promise<{ items: TEntity[]; total: number }>;
 
         /** Create single entity */
@@ -90,6 +92,8 @@ export interface ListParams {
     pageSize: number;
     searchQuery?: string;
     searchKey?: string;
+    sortBy?: string;
+    sortOrder?: number;
 }
 
 /**

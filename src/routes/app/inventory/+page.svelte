@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import * as Card from "$lib/components/ui/card";
 	import { Button } from "$lib/components/ui/button";
 	import { Input } from "$lib/components/ui/input";
@@ -15,11 +15,12 @@
 		type CreateInventoryRecordRequest
 	} from "$lib/api/client";
     import { toast } from "svelte-sonner";
+    import DataTable from "$lib/components/custom/data-table/data-table.svelte";
+    import { TableState } from "$lib/components/custom/data-table/table-state.svelte";
+    import { page } from "$app/state";
 
-	let records = $state<InventoryRecord[]>([]);
     let products = $state<Product[]>([]);
 	let isLoading = $state(false);
-	let searchQuery = $state("");
 
 	// Create Dialog State
 	let isDialogOpen = $state(false);
@@ -33,20 +34,93 @@
 		note: ""
 	});
 
-	async function loadData() {
-		isLoading = true;
+    // Initialize Table State
+    let tableState = $derived(new TableState<InventoryRecord>({
+        pageKey: 'inventory',
+        syncUrl: true,
+        fetcher: async (params) => {
+            const res = await getInventoryRecordsApi({
+                page: params.page,
+                pageSize: params.pageSize,
+                search: params.searchQuery,
+                searchKey: params.searchKey,
+                sortBy: params.sortBy,
+                sortOrder: params.sortOrder,
+            });
+            return {
+                data: res.items,
+                total: res.total,
+            };
+        },
+    }));
+
+    // Columns definition
+    const columns = [
+        {
+            key: 'record_type',
+            title: '类型',
+            sortable: true,
+            render: (value: any) => {
+                if (value === 'IN') {
+                    return `<div class="flex items-center text-green-600"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2 h-4 w-4"><circle cx="12" cy="12" r="10"/><path d="M12 8v8"/><path d="m8 12 4 4 4-4"/></svg> 入库</div>`;
+                } else {
+                    return `<div class="flex items-center text-red-600"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mr-2 h-4 w-4"><circle cx="12" cy="12" r="10"/><path d="m8 12 4-4 4 4"/><path d="M12 8v8"/></svg> 出库</div>`;
+                }
+            }
+        },
+        {
+            key: 'product_name',
+            title: '商品',
+            sortable: true
+        },
+        {
+            key: 'product_sku',
+            title: 'SKU',
+            sortable: true
+        },
+        {
+            key: 'quantity',
+            title: '数量',
+            sortable: true,
+            class: 'text-right',
+            headerClass: 'text-right'
+        },
+        {
+            key: 'unit_price',
+            title: '单价',
+            sortable: true,
+            class: 'text-right',
+            headerClass: 'text-right',
+            render: (val: any) => `¥${Number(val).toFixed(2)}`
+        },
+        {
+            key: 'total_price',
+            title: '总价',
+            sortable: true,
+            class: 'text-right',
+            headerClass: 'text-right',
+            render: (val: any) => `¥${Number(val).toFixed(2)}`
+        },
+        {
+            key: 'note',
+            title: '备注',
+            sortable: true
+        },
+        {
+            key: 'created_at',
+            title: '时间',
+            sortable: true,
+            render: (val: string) => new Date(val).toLocaleString()
+        }
+    ];
+
+	async function loadProducts() {
 		try {
-            const [recordsData, productsData] = await Promise.all([
-                getInventoryRecordsApi(),
-                getProductsApi({ pageSize: 1000 })
-            ]);
-			records = recordsData;
+            const productsData = await getProductsApi({ pageSize: 1000 });
             products = productsData.items;
 		} catch (error) {
 			console.error(error);
-            toast.error("加载数据失败");
-		} finally {
-			isLoading = false;
+            toast.error("加载商品数据失败");
 		}
 	}
 
@@ -81,7 +155,7 @@
 			await createInventoryRecordApi(formData);
 			toast.success("库存记录创建成功");
 			isDialogOpen = false;
-			loadData();
+			tableState.load();
 		} catch (error) {
 			console.error(error);
 			toast.error("保存失败: " + (error as any).message);
@@ -90,25 +164,13 @@
 		}
 	}
 
-    function getProductName(id: number) {
-        return products.find(p => p.id === id)?.name || `未知商品(${id})`;
-    }
-
-    function getProductSku(id: number) {
-        return products.find(p => p.id === id)?.sku || '-';
-    }
-
 	onMount(() => {
-		loadData();
+		loadProducts();
+        tableState.load();
 	});
 
-	let filteredRecords = $derived(
-		records.filter(r => 
-            getProductName(r.product_id).toLowerCase().includes(searchQuery.toLowerCase()) ||
-            getProductSku(r.product_id).toLowerCase().includes(searchQuery.toLowerCase()) ||
-			(r.note && r.note.toLowerCase().includes(searchQuery.toLowerCase()))
-		)
-	);
+    // Search timer
+    let timer: ReturnType<typeof setTimeout>;
 </script>
 
 <div class="flex flex-col gap-4 p-4 md:p-8">
@@ -128,59 +190,33 @@
 				<Card.CardTitle>库存记录</Card.CardTitle>
                 <div class="relative w-64">
                     <Search class="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-                    <Input placeholder="搜索记录(商品/SKU/备注)..." class="pl-8" bind:value={searchQuery} />
+                    <Input 
+                        placeholder="搜索记录(商品/SKU/备注)..." 
+                        class="pl-8" 
+                        value={tableState.searchQuery}
+                        oninput={(e) => {
+                            tableState.searchQuery = e.currentTarget.value;
+                            clearTimeout(timer);
+                            timer = setTimeout(() => tableState.load(), 300);
+                        }}
+                    />
                 </div>
 			</div>
 		</Card.CardHeader>
 		<Card.CardContent>
-			{#if isLoading}
-				<div class="flex justify-center p-8">
-					<Loader2 class="h-8 w-8 animate-spin" />
-				</div>
-			{:else if filteredRecords.length === 0}
-				<div class="text-center p-8 text-muted-foreground">
-					暂无数据
-				</div>
-			{:else}
-				<div class="rounded-md border">
-					<table class="w-full text-sm">
-						<thead class="bg-muted/50">
-							<tr class="border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted">
-								<th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">类型</th>
-								<th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">商品</th>
-                                <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">SKU</th>
-								<th class="h-12 px-4 text-right align-middle font-medium text-muted-foreground">数量</th>
-								<th class="h-12 px-4 text-right align-middle font-medium text-muted-foreground">单价</th>
-								<th class="h-12 px-4 text-right align-middle font-medium text-muted-foreground">总价</th>
-								<th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">备注</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each filteredRecords as record}
-								<tr class="border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted">
-									<td class="p-4 align-middle">
-                                        {#if record.record_type === 'IN'}
-                                            <div class="flex items-center text-green-600">
-                                                <ArrowDownCircle class="mr-2 h-4 w-4" /> 入库
-                                            </div>
-                                        {:else}
-                                            <div class="flex items-center text-red-600">
-                                                <ArrowUpCircle class="mr-2 h-4 w-4" /> 出库
-                                            </div>
-                                        {/if}
-                                    </td>
-									<td class="p-4 align-middle font-medium">{getProductName(record.product_id)}</td>
-                                    <td class="p-4 align-middle">{getProductSku(record.product_id)}</td>
-									<td class="p-4 align-middle text-right">{record.quantity}</td>
-									<td class="p-4 align-middle text-right">¥{Number(record.unit_price).toFixed(2)}</td>
-									<td class="p-4 align-middle text-right">¥{Number(record.total_price).toFixed(2)}</td>
-									<td class="p-4 align-middle text-muted-foreground">{record.note || '-'}</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
-			{/if}
+            <DataTable 
+                data={tableState.data} 
+                {columns} 
+                manualPagination={true}
+                totalCount={tableState.total}
+                isLoading={tableState.isLoading}
+                bind:page={tableState.page}
+                bind:pageSize={tableState.pageSize}
+                bind:sortBy={tableState.sortBy}
+                bind:sortOrder={tableState.sortOrder}
+                onPaginationChange={() => tableState.load()}
+                onSortChange={() => tableState.load()}
+            />
 		</Card.CardContent>
 	</Card.Card>
 </div>
