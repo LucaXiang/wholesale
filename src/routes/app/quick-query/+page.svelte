@@ -15,7 +15,7 @@
 	} from '@lucide/svelte';
 	import Modal from '$lib/components/custom/modal.svelte';
 	import { Input } from '$lib/components/ui/input';
-	import * as Select from '$lib/components/ui/select';
+	import { Button } from "$lib/components/ui/button";
 	import {
 		getProductsApi,
 		getProductUnitsApi,
@@ -34,12 +34,12 @@
 		type Tag
 	} from '$lib/api/client';
 	import { toast } from 'svelte-sonner';
+	import ProductUnitPickerModal from "$lib/components/custom/product-unit-picker-modal.svelte";
 
 	// --- STATE ---
-	let analysisProductId = $state<number | null>(null);
-	let analysisSearchTerm = $state('');
-	let isAnalysisSelectorOpen = $state(false);
-	let analysisSelectedCategory = $state<number | null>(null);
+	let isPickerOpen = $state(false);
+	let selectedAnalysisProduct = $state<ProductWithRelations | null>(null);
+	let selectedProductUnit = $state<ProductUnit | null>(null);
 
 	let analysisMode = $state<'overview' | 'group' | 'user'>('overview');
 	let analysisSelectedGroupId = $state<number | null>(null);
@@ -56,13 +56,12 @@
 	let userSearchTerm = $state('');
 
 	// Data
-	let products = $state<ProductWithRelations[]>([]);
+	let products = $state<ProductWithRelations[]>([]); // Keep for barcode scan fallback or other logic?
 	let groups = $state<CustomerGroup[]>([]);
 	let customers = $state<Customer[]>([]);
 	let pricingModifiers = $state<PricingRule[]>([]);
-	let selectedProductUnit = $state<ProductUnit | null>(null);
+	// selectedProductUnit is defined above
 	let allTierPrices = $state<TierPrice[]>([]);
-	let productUnits = $state<ProductUnit[]>([]);
 	let productUnitTags = $state<Tag[]>([]);
 
 	// 扫码枪支持
@@ -77,14 +76,12 @@
 
 	async function loadInitialData() {
 		try {
-			const [productsRes, groupsRes, customersRes, rulesRes] = await Promise.all([
-				getProductsApi({ pageSize: 1000 }),
+			const [groupsRes, customersRes, rulesRes] = await Promise.all([
 				getCustomerGroupsApi(),
 				getCustomersApi({ pageSize: 1000 }),
 				getPricingRulesApi()
 			]);
 
-			products = productsRes.items;
 			groups = groupsRes;
 			customers = customersRes.items;
 			pricingModifiers = rulesRes;
@@ -94,11 +91,8 @@
 		}
 	}
 
-	// --- HELPERS ---
-	const categories = $derived(
-		Array.from(new Set(products.map((p) => ({ id: p.category_id, name: p.category_name }))))
-	);
 
+	// --- HELPERS ---
 	function getLevelText(level: number) {
 		switch (level) {
 			case 9:
@@ -242,43 +236,46 @@
 	}
 
 	// --- REACTIVE VALUES ---
-	const analysisFilteredProducts = $derived(
-		products.filter((p) => {
-			const matchSearch =
-				p.name.toLowerCase().includes(analysisSearchTerm.toLowerCase()) ||
-				p.sku.toLowerCase().includes(analysisSearchTerm.toLowerCase());
-			const matchCategory =
-				analysisSelectedCategory === null || p.category_id === analysisSelectedCategory;
-			return matchSearch && matchCategory;
-		})
-	);
-
-	const selectedAnalysisProduct = $derived(
-		products.find((p) => p.id === analysisProductId) || null
-	);
-
-	// Load product units when product is selected
-	$effect(() => {
-		if (analysisProductId) {
-			loadProductUnitsForAnalysis(analysisProductId);
+	// Handle unit selection from picker
+	async function handlePickerSelect(product: ProductWithRelations, unit: ProductUnit | null, unitId: string) {
+		selectedAnalysisProduct = product;
+		
+		if (unit) {
+			selectedProductUnit = unit;
 		} else {
-			productUnits = [];
-			selectedProductUnit = null;
-			allTierPrices = [];
+			// Construct base unit object
+			selectedProductUnit = {
+				id: 0,
+				product_id: product.id,
+				unit_name: product.base_unit,
+				conversion_factor: "1.00",
+				price_multiplier: "1.00",
+				level: 0,
+				is_purchasable: true,
+				is_salable: true,
+				is_default: true,
+				is_active: true,
+				created_at: new Date().toISOString(),
+				updated_at: new Date().toISOString()
+			};
 		}
-	});
-
-	async function loadProductUnitsForAnalysis(productId: number) {
-		try {
-			const units = await getProductUnitsApi(productId);
-			productUnits = units.filter((u) => u.is_active);
-
-			// Don't auto-select, let user choose
-			selectedProductUnit = null;
-			allTierPrices = [];
-			productUnitTags = [];
-		} catch (error) {
-			console.error('Failed to load product units:', error);
+		
+		// Load related data
+		if (selectedProductUnit) {
+			// If it's a real unit (id > 0), fetch specific data. 
+			// For base unit (id=0), we might skip or handle differently.
+			// Currently API requires unitId for tier prices/tags.
+			// Base unit doesn't have tier prices/tags usually unless defined as a unit?
+			// Assuming base unit has no tier prices/tags for now.
+			if (selectedProductUnit.id > 0) {
+				await Promise.all([
+					loadTierPricesForUnit(selectedProductUnit.id),
+					loadProductUnitTags(selectedProductUnit.id)
+				]);
+			} else {
+				allTierPrices = [];
+				productUnitTags = [];
+			}
 		}
 	}
 
@@ -299,15 +296,6 @@
 		}
 	}
 
-	// Handle unit selection
-	async function handleUnitSelection(unitId: number) {
-		const unit = productUnits.find((u) => u.id === unitId);
-		if (!unit) return;
-
-		selectedProductUnit = unit;
-		await Promise.all([loadTierPricesForUnit(unitId), loadProductUnitTags(unitId)]);
-	}
-
 	const currentBasePrice = $derived(() => {
 		if (!selectedAnalysisProduct || !selectedProductUnit) return 0;
 		// Calculate product unit price: base price × conversion_factor × price_multiplier
@@ -326,12 +314,13 @@
 	});
 
 	const overviewRuleData = $derived(() => {
-		if (!selectedAnalysisProduct) return [];
+		const product = selectedAnalysisProduct;
+		if (!product) return [];
 		const rules = pricingModifiers.filter(
 			(m) =>
 				m.scope === 'GLOBAL' ||
-				(m.scope === 'CATEGORY' && m.scope_id === selectedAnalysisProduct.category_id) ||
-				(m.scope === 'PRODUCT' && m.scope_id === selectedAnalysisProduct.id)
+				(m.scope === 'CATEGORY' && m.scope_id === product.category_id) ||
+				(m.scope === 'PRODUCT' && m.scope_id === product.id)
 		);
 		const enhancedRules = rules.map((rule) => ({
 			...rule,
@@ -354,13 +343,14 @@
 
 	const targetWinners = $derived(() => {
 		const winners = new Map<number, number>();
-		if (!selectedAnalysisProduct) return winners;
+		const product = selectedAnalysisProduct;
+		if (!product) return winners;
 		const allApplicableRules = pricingModifiers
 			.filter(
 				(m) =>
 					m.scope === 'GLOBAL' ||
-					(m.scope === 'CATEGORY' && m.scope_id === selectedAnalysisProduct.category_id) ||
-					(m.scope === 'PRODUCT' && m.scope_id === selectedAnalysisProduct.id)
+					(m.scope === 'CATEGORY' && m.scope_id === product.category_id) ||
+					(m.scope === 'PRODUCT' && m.scope_id === product.id)
 			)
 			.map((rule) => ({ ...rule, score: getPriorityScore(rule) }));
 
@@ -530,16 +520,25 @@
 		try {
 			const pu = await getProductUnitByBarcodeApi(scannedBarcode.trim());
 
-			// Find product with relations from the loaded products list
-			const p = products.find(prod => prod.id === pu.product_id);
+			// Find product details
+			// If we have it in local cache, use it. Otherwise fetch it.
+			let p = products.find(prod => prod.id === pu.product_id);
 			if (!p) {
-				toast.error('未找到对应商品');
+				const res = await getProductsApi({ search: pu.product_id.toString(), pageSize: 1 });
+				if (res.items.length > 0 && res.items[0].id === pu.product_id) {
+					p = res.items[0];
+					products = [...products, p]; // Update cache
+				}
+			}
+			
+			if (!p) {
+				toast.error('未找到对应商品详情');
 				return;
 			}
 
-			analysisProductId = p.id;
-			selectedProductUnit = pu;
-			isAnalysisSelectorOpen = false;
+			// Use the unified handler
+			await handlePickerSelect(p, pu, pu.id.toString());
+			isPickerOpen = false;
 
 			toast.success('条形码识别成功');
 		} catch (error: any) {
@@ -552,138 +551,106 @@
 <svelte:window onkeydown={handleGlobalKeydown} />
 
 <div class="space-y-6 p-6">
-	<!-- Step 1: Product Selector -->
-	<div
-		class="flex flex-col md:flex-row gap-4 items-start md:items-center bg-gray-50 dark:bg-gray-900 p-4 rounded-xl border border-gray-200 dark:border-gray-700"
-	>
-		<div class="flex-1 w-full relative">
-			<label
-				for="analysis-product-selector"
-				class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-1 block"
-				>第一步: 选择需要分析的商品</label
-			>
-			<button
-				id="analysis-product-selector"
-				onclick={() => {
-					analysisSearchTerm = '';
-					analysisSelectedCategory = null;
-					isAnalysisSelectorOpen = true;
-				}}
-				class="w-full flex items-center justify-between px-4 py-3 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg shadow-sm hover:border-blue-400 transition text-left"
-			>
-				{#if selectedAnalysisProduct}
-					<div class="flex items-center gap-3">
-						<div
-							class="w-10 h-10 bg-gray-100 dark:bg-gray-700 rounded flex items-center justify-center text-xs text-gray-400 overflow-hidden"
+	<!-- Product Selection Area -->
+	<div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 shadow-sm">
+		{#if !selectedAnalysisProduct}
+			<div class="flex flex-col items-center justify-center py-8 text-center">
+				<div class="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-full mb-4">
+					<Search size={32} class="text-blue-500" />
+				</div>
+				<h3 class="text-lg font-bold mb-2">开始查询</h3>
+				<p class="text-gray-500 dark:text-gray-400 max-w-md mb-6">
+					请先选择一个商品和规格，系统将自动分析其价格规则、阶梯价格和适用范围。
+				</p>
+				<Button size="lg" onclick={() => isPickerOpen = true}>
+					<Search class="mr-2 h-4 w-4" /> 选择商品与规格
+				</Button>
+			</div>
+		{:else}
+			<div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+				<div class="flex items-start gap-4">
+					<div class="bg-blue-100 dark:bg-blue-900/30 p-3 rounded-lg">
+						<Package size={24} class="text-blue-600 dark:text-blue-400" />
+					</div>
+					<div>
+						<h3 class="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+							{selectedAnalysisProduct.name}
+							<span class="px-2 py-0.5 rounded text-xs bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 font-mono">
+								{selectedAnalysisProduct.sku}
+							</span>
+						</h3>
+						<div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-sm text-gray-500 dark:text-gray-400">
+							<span class="flex items-center gap-1">
+								<TagIcon size={14} />
+								{selectedAnalysisProduct.category_name}
+							</span>
+							{#if selectedProductUnit}
+								<span class="flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium">
+									<CircleCheck size={14} />
+									当前规格: {selectedProductUnit.unit_name} (1{selectedProductUnit.unit_name}={parseFloat(selectedProductUnit.conversion_factor)}{selectedAnalysisProduct.base_unit})
+								</span>
+							{:else}
+								<span class="flex items-center gap-1 text-gray-500">
+									<CircleAlert size={14} />
+									基础单位 ({selectedAnalysisProduct.base_unit})
+								</span>
+							{/if}
+						</div>
+					</div>
+				</div>
+				
+				<div class="flex items-center gap-2 w-full md:w-auto">
+					<Button variant="outline" onclick={() => isPickerOpen = true}>
+						更换商品/规格
+					</Button>
+				</div>
+			</div>
+
+			<!-- Analysis Mode Selector (Integrated) -->
+			<div class="mt-6 pt-6 border-t border-gray-100 dark:border-gray-700">
+				<div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+					<span class="text-sm font-bold text-gray-700 dark:text-gray-300">分析视角:</span>
+					<div class="flex p-1 bg-gray-100 dark:bg-gray-800 rounded-lg w-full sm:w-auto">
+						<button
+							onclick={() => (analysisMode = 'overview')}
+							class={`flex-1 sm:flex-none py-1.5 px-4 rounded-md text-sm font-medium transition ${
+								analysisMode === 'overview'
+									? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm'
+									: 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+							}`}
 						>
-							IMG
-						</div>
-						<div>
-							<div class="font-bold text-gray-800 dark:text-gray-200">
-								{selectedAnalysisProduct.name}
-							</div>
-							<div class="text-xs text-gray-500">
-								SKU: {selectedAnalysisProduct.sku} | 分类: {selectedAnalysisProduct.category_name}
-							</div>
-						</div>
+							全局视图
+						</button>
+						<button
+							onclick={() => (analysisMode = 'group')}
+							class={`flex-1 sm:flex-none py-1.5 px-4 rounded-md text-sm font-medium transition ${
+								analysisMode === 'group'
+									? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm'
+									: 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+							}`}
+						>
+							特定身份组
+						</button>
+						<button
+							onclick={() => (analysisMode = 'user')}
+							class={`flex-1 sm:flex-none py-1.5 px-4 rounded-md text-sm font-medium transition ${
+								analysisMode === 'user'
+									? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-sm'
+									: 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+							}`}
+						>
+							特定用户
+						</button>
 					</div>
-				{:else}
-					<span class="text-gray-400">点击选择商品...</span>
-				{/if}
-				<ChevronRight size={18} class="text-gray-400" />
-			</button>
-		</div>
-
-		{#if selectedAnalysisProduct}
-			<div class="hidden md:block">
-				<ArrowRight size={24} class="text-gray-300 mt-6" />
-			</div>
-
-			<!-- Unit Selector -->
-			<div class="flex-1 w-full">
-				<div class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-1 block"
-					>选择规格</div
-				>
-				<Select.Root
-					type="single"
-					value={selectedProductUnit?.id.toString() || ''}
-					onValueChange={(v) => {
-						if (v) {
-							handleUnitSelection(parseInt(v));
-						}
-					}}
-				>
-					<Select.Trigger class="w-full">
-						{#if selectedProductUnit}
-							{selectedProductUnit.unit_name} (换算率: {parseFloat(selectedProductUnit.conversion_factor).toFixed(2)}, 系数: {parseFloat(selectedProductUnit.price_multiplier).toFixed(2)})
-						{:else}
-							<span class="text-gray-400">请选择规格...</span>
-						{/if}
-					</Select.Trigger>
-					<Select.Content>
-						{#each productUnits as unit (unit.id)}
-							<Select.Item value={unit.id.toString()}>
-								<div class="flex flex-col">
-									<span class="font-medium">{unit.unit_name}</span>
-									<span class="text-xs text-muted-foreground">
-										换算率: {parseFloat(unit.conversion_factor).toFixed(2)} | 系数: {parseFloat(unit.price_multiplier).toFixed(2)}
-										{#if unit.barcode}| 条形码: {unit.barcode}{/if}
-									</span>
-								</div>
-							</Select.Item>
-						{/each}
-					</Select.Content>
-				</Select.Root>
-			</div>
-
-			{#if selectedProductUnit}
-				<div class="hidden md:block">
-					<ArrowRight size={24} class="text-gray-300 mt-6" />
-				</div>
-
-				<div class="flex-1 w-full">
-					<div
-						id="analysis-mode-label"
-						class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-1 block"
-					>
-						第二步: 选择分析视角
-					</div>
-				<div class="flex gap-2" role="group" aria-labelledby="analysis-mode-label">
-					<button
-						onclick={() => (analysisMode = 'overview')}
-						class={`flex-1 py-3 px-4 rounded-lg border font-medium text-sm transition ${
-							analysisMode === 'overview'
-								? 'bg-blue-600 text-white border-blue-600 shadow-md'
-								: 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
-						}`}
-					>
-						全览模式
-					</button>
-					<button
-						onclick={() => (analysisMode = 'group')}
-						class={`flex-1 py-3 px-4 rounded-lg border font-medium text-sm transition ${
-							analysisMode === 'group'
-								? 'bg-blue-600 text-white border-blue-600 shadow-md'
-								: 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
-						}`}
-					>
-						特定身份组
-					</button>
-					<button
-						onclick={() => (analysisMode = 'user')}
-						class={`flex-1 py-3 px-4 rounded-lg border font-medium text-sm transition ${
-							analysisMode === 'user'
-								? 'bg-blue-600 text-white border-blue-600 shadow-md'
-								: 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
-						}`}
-					>
-						特定用户
-					</button>
 				</div>
 			</div>
-			{/if}
 		{/if}
 	</div>
+	
+	<ProductUnitPickerModal 
+		bind:open={isPickerOpen} 
+		onSelect={handlePickerSelect} 
+	/>
 
 	{#if selectedAnalysisProduct}
 		<div
@@ -1265,61 +1232,11 @@
 	{/if}
 </div>
 
-<!-- Product Selection Modal -->
-<Modal bind:isOpen={isAnalysisSelectorOpen} title="选择分析商品" size="lg">
-	<div class="space-y-4">
-		<div class="flex gap-4">
-			<div class="flex-1 relative">
-				<Search class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-				<input
-					type="text"
-					bind:value={analysisSearchTerm}
-					placeholder="搜索商品名称或 SKU..."
-					class="flex h-10 w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-gray-800 pl-10 pr-3 py-2 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-				/>
-			</div>
-			<select
-				bind:value={analysisSelectedCategory}
-				class="flex h-10 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-			>
-				<option value={null}>全部分类</option>
-				{#each categories as cat}
-					<option value={cat.id}>{cat.name}</option>
-				{/each}
-			</select>
-		</div>
-
-		<div class="max-h-[60vh] overflow-y-auto border rounded-lg divide-y dark:border-gray-700">
-			{#each analysisFilteredProducts as product}
-				<button
-					class="w-full flex items-center gap-4 p-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition text-left"
-					onclick={() => {
-						analysisProductId = product.id;
-						isAnalysisSelectorOpen = false;
-					}}
-				>
-					<div
-						class="w-12 h-12 bg-gray-100 dark:bg-gray-700 rounded flex items-center justify-center text-xs text-gray-400 shrink-0"
-					>
-						IMG
-					</div>
-					<div class="flex-1">
-						<div class="font-medium text-gray-800 dark:text-gray-200">{product.name}</div>
-						<div class="text-sm text-gray-500 flex gap-4">
-							<span>SKU: {product.sku}</span>
-							<span>Cat: {product.category_name}</span>
-						</div>
-					</div>
-					{#if analysisProductId === product.id}
-						<CircleCheck size={20} class="text-blue-500" />
-					{/if}
-				</button>
-			{:else}
-				<div class="p-8 text-center text-gray-400 dark:text-gray-500">未找到匹配商品</div>
-			{/each}
-		</div>
-	</div>
-</Modal>
+<!-- Product Unit Picker Modal -->
+<ProductUnitPickerModal 
+	bind:open={isPickerOpen} 
+	onSelect={handlePickerSelect} 
+/>
 
 <!-- Group Selection Modal -->
 <Modal bind:isOpen={isGroupSelectModalOpen} title="选择身份组" size="md">

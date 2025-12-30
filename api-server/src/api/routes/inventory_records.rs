@@ -115,6 +115,7 @@ pub async fn create_inventory_record(
     // Create the record
     let args = InventoryRecordCreateArgs {
         product_id: payload.product_id,
+        product_unit_id: payload.product_unit_id,
         record_type: &payload.record_type,
         quantity: payload.quantity,
         unit_price: payload.unit_price,

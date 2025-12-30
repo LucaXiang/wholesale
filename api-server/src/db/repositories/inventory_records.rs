@@ -4,6 +4,7 @@ use sqlx::{PgPool, Postgres, QueryBuilder};
 
 pub struct InventoryRecordCreateArgs<'a> {
     pub product_id: i64,
+    pub product_unit_id: Option<i64>,
     pub record_type: &'a str,
     pub quantity: i32,
     pub unit_price: Decimal,
@@ -24,12 +25,9 @@ pub struct InventoryRecordRepository;
 impl InventoryRecordRepository {
     /// Get all inventory records
     pub async fn find_all(pool: &PgPool) -> Result<Vec<InventoryRecord>, sqlx::Error> {
-        sqlx::query_as!(
-            InventoryRecord,
-            "SELECT * FROM inventory_records ORDER BY created_at DESC"
-        )
-        .fetch_all(pool)
-        .await
+        sqlx::query_as("SELECT * FROM inventory_records ORDER BY created_at DESC")
+            .fetch_all(pool)
+            .await
     }
 
     /// Find inventory records with filter and pagination
@@ -160,13 +158,10 @@ impl InventoryRecordRepository {
         pool: &PgPool,
         id: i64,
     ) -> Result<Option<InventoryRecord>, sqlx::Error> {
-        sqlx::query_as!(
-            InventoryRecord,
-            "SELECT * FROM inventory_records WHERE id = $1",
-            id
-        )
-        .fetch_optional(pool)
-        .await
+        sqlx::query_as("SELECT * FROM inventory_records WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await
     }
 
     /// Get inventory records by product ID
@@ -174,11 +169,10 @@ impl InventoryRecordRepository {
         pool: &PgPool,
         product_id: i64,
     ) -> Result<Vec<InventoryRecord>, sqlx::Error> {
-        sqlx::query_as!(
-            InventoryRecord,
+        sqlx::query_as(
             "SELECT * FROM inventory_records WHERE product_id = $1 ORDER BY created_at DESC",
-            product_id
         )
+        .bind(product_id)
         .fetch_all(pool)
         .await
     }
@@ -188,11 +182,10 @@ impl InventoryRecordRepository {
         pool: &PgPool,
         record_type: &str,
     ) -> Result<Vec<InventoryRecord>, sqlx::Error> {
-        sqlx::query_as!(
-            InventoryRecord,
+        sqlx::query_as(
             "SELECT * FROM inventory_records WHERE record_type = $1 ORDER BY created_at DESC",
-            record_type
         )
+        .bind(record_type)
         .fetch_all(pool)
         .await
     }
@@ -213,20 +206,20 @@ impl InventoryRecordRepository {
     where
         E: sqlx::Executor<'a, Database = sqlx::Postgres>,
     {
-        sqlx::query_as!(
-            InventoryRecord,
+        sqlx::query_as(
             r#"
-            INSERT INTO inventory_records (product_id, record_type, quantity, unit_price, total_price, note)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO inventory_records (product_id, product_unit_id, record_type, quantity, unit_price, total_price, note)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING *
             "#,
-            args.product_id,
-            args.record_type,
-            args.quantity,
-            args.unit_price,
-            args.total_price,
-            args.note
         )
+        .bind(args.product_id)
+        .bind(args.product_unit_id)
+        .bind(args.record_type)
+        .bind(args.quantity)
+        .bind(args.unit_price)
+        .bind(args.total_price)
+        .bind(args.note)
         .fetch_one(executor)
         .await
     }
@@ -249,8 +242,7 @@ impl InventoryRecordRepository {
     where
         E: sqlx::Executor<'a, Database = sqlx::Postgres>,
     {
-        sqlx::query_as!(
-            InventoryRecord,
+        sqlx::query_as(
             r#"
             UPDATE inventory_records
             SET record_type = COALESCE($2, record_type),
@@ -261,13 +253,13 @@ impl InventoryRecordRepository {
             WHERE id = $1
             RETURNING *
             "#,
-            id,
-            args.record_type,
-            args.quantity,
-            args.unit_price,
-            args.total_price,
-            args.note
         )
+        .bind(id)
+        .bind(args.record_type)
+        .bind(args.quantity)
+        .bind(args.unit_price)
+        .bind(args.total_price)
+        .bind(args.note)
         .fetch_one(executor)
         .await
     }

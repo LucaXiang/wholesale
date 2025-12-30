@@ -81,7 +81,7 @@ pub struct Customer {
     pub city: Option<String>,
     pub province: Option<String>,
     pub country: Option<String>,
-    pub customer_group_id: Option<i64>,  // Customer group association
+    pub customer_group_id: Option<i64>, // Customer group association
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -95,7 +95,7 @@ pub struct Product {
     pub name: String,
     pub sku: String,
     pub product_id: i64,
-    pub barcode: Option<String>,  // Changed to Option (barcode moved to product_units)
+    pub barcode: Option<String>, // Changed to Option (barcode moved to product_units)
     pub description: Option<String>,
     pub tax_rate: i32,
     #[sqlx(try_from = "sqlx::types::Decimal")]
@@ -103,10 +103,10 @@ pub struct Product {
     pub stock_quantity: i32,
     pub category_id: i64,
     pub sub_category: Option<String>,
-    pub base_unit: String,  // New: base unit (e.g., "个", "kg")
-    pub name_es: Option<String>,  // Spanish name
+    pub base_unit: String,       // New: base unit (e.g., "个", "kg")
+    pub name_es: Option<String>, // Spanish name
     #[sqlx(try_from = "sqlx::types::Decimal")]
-    pub cost_price: rust_decimal::Decimal,  // Moving weighted average cost
+    pub cost_price: rust_decimal::Decimal, // Moving weighted average cost
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -202,6 +202,7 @@ pub struct TagWithUsage {
 pub struct InventoryRecord {
     pub id: i64,
     pub product_id: i64,
+    pub product_unit_id: Option<i64>,
     pub record_type: String,
     pub quantity: i32,
     #[sqlx(try_from = "sqlx::types::Decimal")]
@@ -210,7 +211,7 @@ pub struct InventoryRecord {
     pub total_price: rust_decimal::Decimal,
     pub note: Option<String>,
     #[sqlx(try_from = "sqlx::types::Decimal")]
-    pub cost_after_transaction: Option<rust_decimal::Decimal>,  // Cost price snapshot after transaction
+    pub cost_after_transaction: Option<rust_decimal::Decimal>, // Cost price snapshot after transaction
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -220,6 +221,7 @@ pub struct InventoryRecord {
 pub struct InventoryRecordWithProduct {
     pub id: i64,
     pub product_id: i64,
+    pub product_unit_id: Option<i64>,
     pub record_type: String,
     pub quantity: i32,
     #[sqlx(try_from = "sqlx::types::Decimal")]
@@ -244,8 +246,8 @@ pub struct CustomerGroup {
     pub id: i64,
     pub name: String,
     pub description: Option<String>,
-    pub parent_group_id: Option<i64>,  // Supports hierarchy
-    pub color: Option<String>,  // UI display color
+    pub parent_group_id: Option<i64>, // Supports hierarchy
+    pub color: Option<String>,        // UI display color
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -281,8 +283,8 @@ pub struct TierPrice {
 #[sqlx(type_name = "target_type_enum", rename_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum TargetType {
-    Group,      // Customer group
-    Customer,   // Specific customer
+    Group,    // Customer group
+    Customer, // Specific customer
 }
 
 /// Scope of pricing rules
@@ -290,10 +292,10 @@ pub enum TargetType {
 #[sqlx(type_name = "scope_enum", rename_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Scope {
-    Global,     // All products
-    Category,   // Specific category
-    Tag,        // Products with specific tag
-    Product,    // Specific product
+    Global,   // All products
+    Category, // Specific category
+    Tag,      // Products with specific tag
+    Product,  // Specific product
 }
 
 /// Modifier type for price adjustment
@@ -301,8 +303,8 @@ pub enum Scope {
 #[sqlx(type_name = "modifier_type_enum", rename_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ModifierType {
-    Percentage,     // Percentage adjustment (e.g., -10% = 10% discount)
-    FixedAmount,    // Fixed amount adjustment (e.g., -5.00 = reduce by 5.00)
+    Percentage,  // Percentage adjustment (e.g., -10% = 10% discount)
+    FixedAmount, // Fixed amount adjustment (e.g., -5.00 = reduce by 5.00)
 }
 
 /// Pricing rule model - unified 9-tier priority system
@@ -314,11 +316,11 @@ pub struct PricingRule {
 
     // Rule target (who it applies to)
     pub target_type: TargetType,
-    pub target_id: i64,  // customer_group_id or customer_id
+    pub target_id: i64, // customer_group_id or customer_id
 
     // Rule scope (what products it applies to)
     pub scope: Scope,
-    pub scope_id: Option<i64>,  // category_id / tag_id / product_id (NULL for GLOBAL)
+    pub scope_id: Option<i64>, // category_id / tag_id / product_id (NULL for GLOBAL)
 
     // Price modifier
     pub modifier_type: ModifierType,

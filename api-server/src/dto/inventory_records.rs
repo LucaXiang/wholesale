@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Deserialize)]
 pub struct CreateInventoryRecordRequest {
     pub product_id: i64,
+    pub product_unit_id: Option<i64>,
     pub record_type: String,
     pub quantity: i32,
     pub unit_price: Decimal,
@@ -43,6 +44,7 @@ pub struct PaginatedInventoryRecordResponse {
 pub struct InventoryRecordResponse {
     pub id: i64,
     pub product_id: i64,
+    pub product_unit_id: Option<i64>,
     pub record_type: String,
     pub quantity: i32,
     pub unit_price: Decimal,
@@ -58,6 +60,7 @@ impl From<crate::db::models::InventoryRecord> for InventoryRecordResponse {
         Self {
             id: record.id,
             product_id: record.product_id,
+            product_unit_id: record.product_unit_id,
             record_type: record.record_type,
             quantity: record.quantity,
             unit_price: record.unit_price,
@@ -75,6 +78,7 @@ impl From<crate::db::models::InventoryRecordWithProduct> for InventoryRecordResp
         Self {
             id: record.id,
             product_id: record.product_id,
+            product_unit_id: record.product_unit_id,
             record_type: record.record_type,
             quantity: record.quantity,
             unit_price: record.unit_price,
@@ -86,4 +90,3 @@ impl From<crate::db::models::InventoryRecordWithProduct> for InventoryRecordResp
         }
     }
 }
-

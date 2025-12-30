@@ -349,6 +349,7 @@ export type UpdateCategoryRequest = z.infer<typeof UpdateCategoryRequestSchema>;
 export const InventoryRecordSchema = z.object({
 	id: z.number().int().positive(),
 	product_id: z.number().int().positive(),
+	product_unit_id: z.number().int().positive().nullable().optional(),
 	record_type: z.enum(['IN', 'OUT']),
 	quantity: z.number().int().positive(),
 	unit_price: DecimalSchema,
@@ -363,6 +364,7 @@ export type InventoryRecord = z.infer<typeof InventoryRecordSchema>;
 
 export const CreateInventoryRecordRequestSchema = z.object({
 	product_id: z.number().int().positive(),
+	product_unit_id: z.number().int().positive().nullable().optional(),
 	record_type: z.enum(['IN', 'OUT']),
 	quantity: z.number().int().positive(),
 	unit_price: z.number().nonnegative(),
