@@ -10,7 +10,7 @@ import {
 	type RuntimeEnvironment,
 	type PlatformCapabilities,
 	type PlatformFeature,
-} from '$lib/utils/platform';
+} from "#lib/utils/platform.ts";
 
 class PlatformStore {
 	environment: RuntimeEnvironment = $state(getRuntimeEnvironment());
@@ -20,14 +20,14 @@ class PlatformStore {
 	 * Check if running in Tauri
 	 */
 	get isTauri(): boolean {
-		return this.environment === 'tauri';
+		return this.environment === "tauri";
 	}
 
 	/**
 	 * Check if running in browser
 	 */
 	get isBrowser(): boolean {
-		return this.environment === 'browser';
+		return this.environment === "browser";
 	}
 
 	/**

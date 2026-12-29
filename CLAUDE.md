@@ -79,7 +79,7 @@ docker-compose up -d
 
 # Run migrations
 cd api-server
-DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale sqlx migrate run
+sqlx migrate run  # DATABASE_URL comes from the environment
 
 # Create new migration
 sqlx migrate add migration_name

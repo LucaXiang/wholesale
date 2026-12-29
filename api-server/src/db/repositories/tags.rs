@@ -132,23 +132,17 @@ impl TagRepository {
         pool: &PgPool,
         tags: Vec<TagCreateArgs<'_>>,
     ) -> Result<Vec<Tag>, sqlx::Error> {
-        let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO tags (name, color) "
-        );
+        let mut query_builder: QueryBuilder<sqlx::Postgres> =
+            QueryBuilder::new("INSERT INTO tags (name, color) ");
 
         query_builder.push_values(tags, |mut b, tag| {
-            b.push_bind(tag.name)
-                .push_bind(tag.color);
+            b.push_bind(tag.name).push_bind(tag.color);
         });
 
         query_builder.push(" RETURNING *");
 
-        query_builder
-            .build_query_as::<Tag>()
-            .fetch_all(pool)
-            .await
+        query_builder.build_query_as::<Tag>().fetch_all(pool).await
     }
-
 }
 
 // Implement hard delete methods using macro

@@ -458,7 +458,7 @@ cd api-server
 sqlx migrate add migration_name
 
 # 运行迁移
-DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale sqlx migrate run
+sqlx migrate run  # DATABASE_URL comes from the environment
 
 # 查看表结构
 psql $DATABASE_URL -c "\d table_name"

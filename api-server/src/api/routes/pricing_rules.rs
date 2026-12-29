@@ -1,16 +1,18 @@
 use crate::api::error::ApiError;
 use crate::api::middleware::auth::check_permission;
 use crate::db::models::{Scope, TargetType};
-use crate::db::repositories::{PricingRuleCreateArgs, PricingRuleRepository, PricingRuleUpdateArgs};
+use crate::db::repositories::{
+    PricingRuleCreateArgs, PricingRuleRepository, PricingRuleUpdateArgs,
+};
+use crate::dto::Claims;
 use crate::dto::pricing::{
     BulkCreatePricingRuleRequest, CreatePricingRuleRequest, DeletePricingRulesRequest,
     PricingRuleResponse, UpdatePricingRuleRequest,
 };
-use crate::dto::Claims;
 use axum::{
+    Extension, Json,
     extract::{Path, Query, State},
     http::StatusCode,
-    Extension, Json,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -172,7 +174,9 @@ pub async fn update_pricing_rule(
     let rule = PricingRuleRepository::update(&pool, id, args)
         .await
         .map_err(|e| match e {
-            sqlx::Error::RowNotFound => ApiError::NotFound(format!("Pricing rule {} not found", id)),
+            sqlx::Error::RowNotFound => {
+                ApiError::NotFound(format!("Pricing rule {} not found", id))
+            }
             _ => ApiError::from(e),
         })?;
 

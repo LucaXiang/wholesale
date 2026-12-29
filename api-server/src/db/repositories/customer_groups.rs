@@ -13,7 +13,7 @@ pub struct CustomerGroupCreateArgs<'a> {
 pub struct CustomerGroupUpdateArgs<'a> {
     pub name: Option<&'a str>,
     pub description: Option<&'a str>,
-    pub parent_group_id: Option<Option<i64>>,  // Option<Option<>> allows unsetting
+    pub parent_group_id: Option<Option<i64>>, // Option<Option<>> allows unsetting
     pub color: Option<&'a str>,
     pub is_active: Option<bool>,
 }
@@ -46,9 +46,7 @@ impl CustomerGroupRepository {
 
     /// Get all customer groups with hierarchy awareness
     /// Returns all groups, can be processed client-side to build tree
-    pub async fn find_all_with_hierarchy(
-        pool: &PgPool,
-    ) -> Result<Vec<CustomerGroup>, sqlx::Error> {
+    pub async fn find_all_with_hierarchy(pool: &PgPool) -> Result<Vec<CustomerGroup>, sqlx::Error> {
         // Simpler approach: fetch all groups and let application handle hierarchy
         // Root groups first (NULL parent), then by parent_id
         sqlx::query_as!(
@@ -67,10 +65,7 @@ impl CustomerGroupRepository {
     }
 
     /// Get customer group by ID
-    pub async fn find_by_id(
-        pool: &PgPool,
-        id: i64,
-    ) -> Result<Option<CustomerGroup>, sqlx::Error> {
+    pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<CustomerGroup>, sqlx::Error> {
         sqlx::query_as!(
             CustomerGroup,
             "SELECT * FROM customer_groups WHERE id = $1",
@@ -176,7 +171,7 @@ impl CustomerGroupRepository {
         groups: Vec<CustomerGroupCreateArgs<'_>>,
     ) -> Result<Vec<CustomerGroup>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO customer_groups (name, description, parent_group_id, color) "
+            "INSERT INTO customer_groups (name, description, parent_group_id, color) ",
         );
 
         query_builder.push_values(groups, |mut b, group| {

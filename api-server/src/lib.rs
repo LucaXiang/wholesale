@@ -38,6 +38,7 @@ pub struct ServerHandle {
 }
 
 pub struct ApiServer {
+    pub state: api::AppState,
     handle: Option<ServerHandle>,
     /// The actual port the server is running on
     pub port: u16,
@@ -51,7 +52,11 @@ impl ApiServer {
     }
 
     /// Start the API server with optional port fallback
-    pub async fn start_with_fallback(config: Config, auto_fallback: bool) -> Result<Self, ServerError> {
+    pub async fn start_with_fallback(
+        config: Config,
+        auto_fallback: bool,
+    ) -> Result<Self, ServerError> {
+        config.validate()?;
         // Initialize logging
         logger::init_logger(config.log_json);
 
@@ -71,8 +76,36 @@ impl ApiServer {
             config.jwt_expiration,
         ));
 
+        if let Ok(password) = std::env::var("BOOTSTRAP_ADMIN_PASSWORD")
+            && !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM users)")
+                .fetch_one(&pool)
+                .await?
+        {
+            if !(12..=72).contains(&password.len()) {
+                return Err(ServerError::ServerError(
+                    "BOOTSTRAP_ADMIN_PASSWORD must be 12-72 bytes".into(),
+                ));
+            }
+            let auth = auth_service.clone();
+            let hash = tokio::task::spawn_blocking(move || auth.hash_password(&password))
+                .await
+                .map_err(|e| ServerError::ServerError(e.to_string()))?
+                .map_err(|e| ServerError::ServerError(e.to_string()))?;
+            sqlx::query(
+                r#"INSERT INTO users (username,password_hash,permissions)
+                    VALUES ('admin',$1,'["*"]') ON CONFLICT DO NOTHING"#,
+            )
+            .bind(hash)
+            .execute(&pool)
+            .await?;
+        }
+
+        let state = api::AppState {
+            pool: pool.clone(),
+            auth_service: auth_service.clone(),
+        };
         // Create router
-        let app = api::create_router(pool, auth_service);
+        let app = api::create_router(pool, auth_service, config.cors_allowed_origins.as_deref());
 
         // Create shutdown channel
         let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
@@ -100,6 +133,7 @@ impl ApiServer {
         });
 
         Ok(Self {
+            state,
             handle: Some(ServerHandle {
                 shutdown_tx,
                 server_task,
@@ -115,7 +149,9 @@ impl ApiServer {
         max_attempts: u16,
     ) -> Result<(tokio::net::TcpListener, u16), ServerError> {
         for offset in 0..max_attempts {
-            let port = start_port + offset;
+            let Some(port) = start_port.checked_add(offset) else {
+                break;
+            };
             let addr = format!("{}:{}", host, port);
 
             match tokio::net::TcpListener::bind(&addr).await {
@@ -140,7 +176,7 @@ impl ApiServer {
 
         Err(ServerError::NoAvailablePort(
             start_port,
-            start_port + max_attempts - 1,
+            start_port.saturating_add(max_attempts - 1),
         ))
     }
 

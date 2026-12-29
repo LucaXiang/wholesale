@@ -1,10 +1,10 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "crab-wholsale",
+  "productName": "crab-retail",
   "version": "0.1.0",
-  "identifier": "com.xzy.crab-wholsale",
+  "identifier": "com.xzy.crab-retail",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm dev:web",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../build"
@@ -12,19 +12,22 @@
   "app": {
     "windows": [
       {
-        "title": "crab-wholsale",
-        "width": 800,
-        "height": 600,
-        "fullscreen": true
+        "title": "螃蟹零售",
+        "width": 1280,
+        "height": 820,
+        "fullscreen": false,
+        "minWidth": 360,
+        "minHeight": 520
       }
     ],
     "security": {
-	  "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: https: http:; font-src 'self' data:; connect-src 'self' ipc: http://localhost:1420 ws://localhost:1420 ws://localhost:1421; media-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": ["fonts/OFL.txt"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

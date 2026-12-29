@@ -4,9 +4,9 @@ use crate::db::repositories::ProductUnitTagRepository;
 use crate::dto::auth::Claims;
 use crate::dto::tags::{SetProductUnitTagsRequest, TagResponse};
 use axum::{
+    Extension, Json,
     extract::{Path, State},
     http::StatusCode,
-    Extension, Json,
 };
 use sqlx::PgPool;
 
@@ -18,8 +18,7 @@ pub async fn get_product_unit_tags(
 ) -> Result<Json<Vec<TagResponse>>, ApiError> {
     check_permission(&claims, "products:read")?;
 
-    let tags =
-        ProductUnitTagRepository::find_tags_by_product_unit(&pool, product_unit_id).await?;
+    let tags = ProductUnitTagRepository::find_tags_by_product_unit(&pool, product_unit_id).await?;
     let responses: Vec<TagResponse> = tags.into_iter().map(|t| t.into()).collect();
 
     Ok(Json(responses))

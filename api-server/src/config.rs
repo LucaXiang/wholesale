@@ -40,7 +40,7 @@ impl Config {
             jwt_secret: env::var("JWT_SECRET")
                 .map_err(|_| ConfigError::MissingEnvVar("JWT_SECRET".to_string()))?,
             jwt_expiration: env::var("JWT_EXPIRATION")
-                .unwrap_or_else(|_| "3153600000".to_string()) // Default to 100 years
+                .unwrap_or_else(|_| "86400".to_string())
                 .parse::<i64>()
                 .map_err(|e| {
                     ConfigError::InvalidValue("JWT_EXPIRATION".to_string(), e.to_string())
@@ -71,8 +71,8 @@ impl Config {
             server_host: "127.0.0.1".to_string(),
             server_port: 3000,
             jwt_secret,
-            jwt_expiration: 3153600000, // 100 years
-            log_json: false,             // Pretty logs for desktop app
+            jwt_expiration: 86400,
+            log_json: false, // Pretty logs for desktop app
             log_level: "info,api_server=debug,sqlx=warn".to_string(),
             cors_allowed_origins: None,
             max_db_connections: 5, // Lower for embedded use
@@ -80,7 +80,7 @@ impl Config {
     }
 
     /// Validate configuration values
-    fn validate(&self) -> Result<(), ConfigError> {
+    pub fn validate(&self) -> Result<(), ConfigError> {
         // Validate JWT secret length
         if self.jwt_secret.len() < 32 {
             return Err(ConfigError::ValidationFailed(
@@ -105,9 +105,9 @@ impl Config {
         }
 
         // Validate JWT expiration
-        if self.jwt_expiration <= 0 {
+        if !(1..=31_536_000).contains(&self.jwt_expiration) {
             return Err(ConfigError::ValidationFailed(
-                "JWT_EXPIRATION must be positive".to_string(),
+                "JWT_EXPIRATION must be between 1 and 31536000 seconds".to_string(),
             ));
         }
 
@@ -138,12 +138,12 @@ impl Config {
 
     /// Mask sensitive parts of database URL
     fn mask_db_url(&self, url: &str) -> String {
-        if let Some(at_pos) = url.rfind('@') {
-            if let Some(colon_pos) = url[..at_pos].rfind("://") {
-                let scheme = &url[..colon_pos + 3];
-                let host_and_rest = &url[at_pos..];
-                return format!("{}***:***{}", scheme, host_and_rest);
-            }
+        if let Some(at_pos) = url.rfind('@')
+            && let Some(colon_pos) = url[..at_pos].rfind("://")
+        {
+            let scheme = &url[..colon_pos + 3];
+            let host_and_rest = &url[at_pos..];
+            return format!("{}***:***{}", scheme, host_and_rest);
         }
         "***".to_string()
     }

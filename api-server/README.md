@@ -1,370 +1,78 @@
-# API Server
+# 螃蟹零售 API
 
-通用的认证和权限框架，基于 Rust + Axum + PostgreSQL + JWT。
+独立进程和桌面内嵌服务复用 `ApiServer`、Axum 路由、定价服务及 SQLx 仓储。在仓库根目录执行 `pnpm dev:api` 或 `cargo run --locked -p api-server`。环境配置、首次引导、演示数据及测试见[项目入口](../README.md)。
 
-## 特性
+## 连接和会话
 
-- ✅ JWT 认证系统
-- ✅ **统一 RBAC 权限框架**（`resource:action` 格式）
-- ✅ **细粒度权限检查**（支持通配符 `resource:*`）
-- ✅ PostgreSQL + SQLx（编译时类型检查）
-- ✅ RESTful API
-- ✅ 独立可部署 / Tauri 嵌入两种模式
-- ✅ CORS、日志、错误处理中间件
+默认地址为 `http://127.0.0.1:3000/api`。使用 JSON。除登录和健康检查外，发送 `Authorization: Bearer <token>`。服务端校验签名、有效期和数据库会话。修改密码、权限或激活状态将撤销该用户的会话。服务端为请求分配 `x-request-id`。
 
-## 快速开始
+| 请求 | 行为 |
+| --- | --- |
+| `GET /health` | 服务状态及版本 |
+| `POST /auth/login` | 输入 `username` 和 `password`，返回 `token`、`user`、Unix 秒 `expires_at` |
+| `GET /auth/me` | 当前用户和授权 |
+| `POST /auth/logout` | 删除本次登录对应的会话 |
 
-### 1. 启动 PostgreSQL
+权限按资源和动作匹配，例如 `products:read`、`inventory:*`。全局 `*` 才能管理用户。前端按权限决定入口，后端独立判断。业务错误包含 `error.code`、`error.message` 和 `error.status`。无效凭据返回 401，权限不足返回 403，冲突返回 409。提取器拒绝的不合法 JSON 或查询参数可能返回纯文本 4xx。
 
-```bash
-docker-compose up -d
+## 业务资源
+
+路径均相对 `/api`。完整方法表见 [路由注册](src/api/mod.rs)，请求及响应字段见 [DTO](src/dto)。
+
+| 资源 | 路径和用法 |
+| --- | --- |
+| 商品档案 | `/products`、`/categories`、`/suppliers`、`/tags`。商品 `id` 为内部主键，`product_id` 为业务编号。创建商品同时创建基础单位 |
+| 包装与阶梯 | `/product-units/product/{id}`、`/product-units/barcode/{barcode}`、`/tier-prices`。规格携带的阶梯价与规格在同一事务提交 |
+| 往来和定价 | `/customers`、`/customer-groups`、`/pricing-rules`。客户与客户组是不同的定价目标 |
+| 库存 | `/inventory-records` 支持查询和登记，`/inventory-records/{id}` 支持查看、更正、删除。使用 `inventory` 资源的权限 |
+| 工作台 | `GET /overview` 按分类汇总在用商品数、缺货数和库存成本，需 `products:read` |
+| 订单草稿 | `GET /orders` 返回最新 100 张，`POST /orders` 保存报价快照，`DELETE /orders/{id}` 删除草稿 |
+| 用户 | `/users` 支持管理员创建、修改权限、重设密码和删除账号 |
+
+分页查询使用 `page`、`page_size`、`search`、`search_key`、`sort_by` 和 `sort_order`。页码从 1 开始，每页 1 至 1000 条。升序传 1，降序传 -1。分页结果包含 `items`、`total`、`page`、`page_size`、`total_pages`。分类等小列表返回数组。金额响应使用十进制字符串。
+
+## 零售交易
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| `GET /retail/catalog?q=...` | 按条码、名称、SKU、编号或分类查找可售规格，最多 48 项，可传 `unit_id` 精确定位。需 `products:read` |
+| `POST /sales` | 服务端核价、校验实收、保存成交快照并扣库存。返回销售记录、`total`、`received`、`change_due` |
+| `GET /sales?q=...&before=...` | 查询单号、客户或收银员，按 ID 倒序，每次最多 50 条。下一页传最后一条 ID。需 `sales:read` |
+| `GET /sales/summary?from=...&until=...` | 传带时区的时间戳，按左闭右开区间汇总笔数、原销售额、退款额、现金与银行卡净额。需 `sales:read` |
+| `POST /sales/{id}/refund` | 输入 `{"reason":"原包装退回"}`，整单回库并记录退货人，重复请求返回 409。需 `sales:read` 和 `sales:refund` |
+
+```json
+{"request_id":"57d31874-d85c-4417-a3cb-a0dc0fc6d78e","payment":"cash","received":"150.00","lines":[{"product_unit_id":3,"quantity":2,"expected_price":"72.00"}]}
 ```
 
-### 2. 配置环境变量
+收款要求 `sales:create`、`sales:read`、`pricing:calculate`、`products:read`。可选 `customer_id` 另需 `customers:read`。可选 `draft_id` 需要 `orders:read`、`orders:delete`，结算和删除原挂单在同一事务提交。每单 1 至 50 个不同规格。`cash` 支持找零，`card` 要求实收等于应收。银行卡资金操作在外部完成。
 
-```bash
-cp .env.example .env
-# 编辑 .env 文件配置数据库连接等
+每笔收银分配全新 UUID。响应丢失时同一操作员原样重发，返回已成交结果。相同 UUID 改内容或操作者、价格变化或挂单已处理都返回 409。已入账的销售库存流水禁止直接修改和删除。退货按原包装换算和原出库成本入库。
+
+列表中的 `print_status` 指当前销售或退货凭证的最近打印尝试。`null` 表示未登记，`sending` 表示已登记但未收到结果，`submitted` 表示已提交，`unconfirmed` 表示结果未确认。打印命令和设备配置仅供 [Tauri IPC](../docs/PRINTING.md) 使用。
+
+## 报价到草稿
+
+`POST /pricing/calculate` 和 `POST /pricing/calculate-detailed` 接受商品单位主键、正整数数量及可选客户主键。所有核价请求均需 `pricing:calculate` 和 `products:read`，指定客户另需 `customers:read`。批量接口 `POST /pricing/calculate-batch` 使用下列结构，限制为 1 至 500 行，按输入顺序返回。
+
+```json
+{"customer_id": 1, "items": [{"product_unit_id": 3, "quantity": 2}]}
 ```
 
-### 3. 运行数据库迁移
+保存草稿时将每行返回的 `final_price` 原样传作 `expected_price`。草稿限 1 至 50 个不同规格。下面为字段示例，实际金额取核价响应。
 
-```bash
-cd api-server
-DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale sqlx migrate run
+```json
+{"customer_id": 1, "lines": [{"product_unit_id": 3, "quantity": 2, "expected_price": "72.00"}]}
 ```
 
-### 4. 启动服务器
+服务用同一数据库快照复核整单并保存名称、数量及成交单价。报价变化时返回 409，客户端应重新核价并由操作员确认。草稿不占用库存。需要 `orders:create`、`products:read`、`pricing:calculate`，指定客户时另需 `customers:read`。
 
-#### 独立模式
-```bash
-cd api-server
-cargo run
-# API 运行在 http://localhost:3000
+## 入库与出库
+
+```json
+{"product_id": 1, "product_unit_id": 3, "record_type": "IN", "quantity": 2, "unit_price": "48.75", "note": "到货"}
 ```
 
-#### 嵌入模式（Tauri）
-```bash
-cd ..
-pnpm tauri dev
-```
+这里的 `product_id` 引用商品内部主键。数量与单价按所选包装计，省略规格表示基础单位。举例说，若每箱 24 罐，上述流水增加 48 罐，总额为 97.50。出库传 `OUT`。总额和基础数量由服务生成。客户端提交 `total_price` 会被拒绝。换算后的基础数量必须是整数。
 
-## API 端点
-
-### 认证
-
-- `POST /api/auth/login` - 登录获取 JWT token
-  ```json
-  // Request
-  {
-    "username": "admin",
-    "password": "admin123"
-  }
-
-  // Response
-  {
-    "token": "eyJhbG...",
-    "user": {
-      "id": 1,
-      "username": "admin",
-      "permissions": ["*"]
-    },
-    "expires_at": 1735123456
-  }
-  ```
-
-- `GET /api/auth/me` - 获取当前用户信息（需要认证）
-  ```
-  Headers: Authorization: Bearer <token>
-  ```
-
-### 健康检查
-
-- `GET /api/health` - 服务健康状态
-
-## 数据库 Schema
-
-### users 表
-
-```sql
-CREATE TABLE users (
-    id BIGSERIAL PRIMARY KEY,
-    username VARCHAR(50) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-```
-
-**permissions 字段**：
-- 权限数组，使用 `resource:action` 格式
-- **标准格式**: `["products:read", "categories:create", "suppliers:*"]`
-- **通配符**: `resource:*` 表示该资源的所有操作
-- **超级管理员**: `["*"]` 拥有所有权限
-
-## 默认用户
-
-- **用户名**: `admin`
-- **密码**: `admin123`
-- **权限**: `["*"]`（超级管理员）
-
-## 项目结构
-
-```
-api-server/
-├── src/
-│   ├── api/              # API 层
-│   │   ├── error.rs      # 错误处理
-│   │   ├── middleware/   # 中间件
-│   │   │   ├── auth.rs   # JWT 认证
-│   │   │   └── cors.rs   # CORS
-│   │   ├── routes/       # 路由处理
-│   │   │   ├── auth.rs   # 认证端点
-│   │   │   └── health.rs # 健康检查
-│   │   └── mod.rs        # Router 配置
-│   ├── db/               # 数据库层
-│   │   ├── models.rs     # 数据模型
-│   │   ├── repositories/ # 数据访问
-│   │   └── mod.rs
-│   ├── services/         # 业务逻辑层
-│   │   ├── auth.rs       # 认证服务（JWT、bcrypt）
-│   │   └── mod.rs
-│   ├── dto/              # 数据传输对象
-│   │   ├── auth.rs       # 认证相关 DTO
-│   │   └── mod.rs
-│   ├── config.rs         # 配置管理
-│   ├── lib.rs            # Library 入口（嵌入模式）
-│   └── main.rs           # 独立运行入口
-└── migrations/           # SQLx 数据库迁移
-    ├── 20250101000000_create_users.sql
-    └── 20250102000000_seed_admin.sql
-```
-
-## 权限系统
-
-### 权限格式标准
-
-- **格式**: `resource:action` (如 `products:read`, `categories:create`)
-- **标准操作**: `read`, `create`, `update`, `delete`
-- **通配符**: `resource:*` 表示该资源的所有操作
-- **超级管理员**: `*` 拥有所有权限
-
-### 权限检查机制
-
-支持**三层检查**（在 `Claims::has_permission()` 中实现）：
-
-1. **超级管理员** - 检查是否有 `*` 权限
-2. **精确匹配** - 检查是否有完全相同的权限字符串
-3. **资源通配符** - 检查是否有 `resource:*` 权限
-
-示例：
-```rust
-// 用户权限: ["products:*", "suppliers:read"]
-claims.has_permission("products:read")   // ✅ true (通配符匹配)
-claims.has_permission("products:create") // ✅ true (通配符匹配)
-claims.has_permission("suppliers:read")  // ✅ true (精确匹配)
-claims.has_permission("suppliers:create") // ❌ false
-```
-
-### 在路由中使用权限检查
-
-#### 方法 1: 在处理函数中检查（推荐）
-
-```rust
-use crate::api::middleware::auth::check_permission;
-use crate::dto::Claims;
-use axum::Extension;
-
-pub async fn list_products(
-    Extension(claims): Extension<Claims>,
-    State(pool): State<PgPool>,
-) -> Result<Json<Vec<Product>>, ApiError> {
-    // 检查权限，失败返回 403 Forbidden
-    check_permission(&claims, "products:read")?;
-
-    // 业务逻辑
-    let products = ProductRepository::find_all(&pool).await?;
-    Ok(Json(products))
-}
-
-pub async fn create_product(
-    Extension(claims): Extension<Claims>,
-    State(pool): State<PgPool>,
-    Json(req): Json<CreateProductRequest>,
-) -> Result<Json<Product>, ApiError> {
-    check_permission(&claims, "products:create")?;
-
-    // 创建逻辑
-    let product = ProductRepository::create(&pool, req).await?;
-    Ok(Json(product))
-}
-```
-
-#### 方法 2: 使用 require_admin 中间件
-
-仅用于管理员专用端点：
-
-```rust
-// 在 src/api/mod.rs 中
-let admin_routes = Router::new()
-    .route("/users", get(list_users).post(create_user))
-    .layer(axum_middleware::from_fn(middleware::require_admin));
-```
-
-### 权限最佳实践
-
-1. **标准命名**: 使用 `resource:action` 格式
-2. **细粒度**: 为每个操作设置独立权限（read/create/update/delete）
-3. **通配符**: 为管理员角色使用 `resource:*`
-4. **处理器检查**: 在每个处理函数开头调用 `check_permission()`
-5. **清晰错误**: 权限不足时返回明确的错误消息
-
-## 扩展指南
-
-### 添加新的业务 API
-
-以添加 "orders" 资源为例：
-
-#### 1. 创建数据库迁移
-```bash
-sqlx migrate add create_orders_table
-```
-
-#### 2. 添加 Model
-```rust
-// src/db/models.rs
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
-pub struct Order {
-    pub id: i64,
-    pub customer_id: i64,
-    pub total: Decimal,
-    pub is_active: bool,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-```
-
-#### 3. 创建 Repository
-```rust
-// src/db/repositories/orders.rs
-pub struct OrderRepository;
-
-impl OrderRepository {
-    pub async fn find_all(pool: &PgPool) -> Result<Vec<Order>, sqlx::Error> {
-        sqlx::query_as!(Order, "SELECT * FROM orders WHERE is_active = true")
-            .fetch_all(pool)
-            .await
-    }
-    // ... 其他 CRUD 方法
-}
-```
-
-#### 4. 创建 DTOs
-```rust
-// src/dto/orders.rs
-#[derive(Debug, Deserialize)]
-pub struct CreateOrderRequest {
-    pub customer_id: i64,
-    pub total: Decimal,
-}
-
-#[derive(Debug, Serialize)]
-pub struct OrderResponse {
-    pub id: i64,
-    pub customer_id: i64,
-    pub total: Decimal,
-}
-```
-
-#### 5. 实现 Routes（含权限检查）
-```rust
-// src/api/routes/orders.rs
-use crate::api::middleware::auth::check_permission;
-
-pub async fn list_orders(
-    Extension(claims): Extension<Claims>,
-    State(pool): State<PgPool>,
-) -> Result<Json<Vec<OrderResponse>>, ApiError> {
-    check_permission(&claims, "orders:read")?;
-
-    let orders = OrderRepository::find_all(&pool).await?;
-    Ok(Json(orders.into_iter().map(Into::into).collect()))
-}
-
-pub async fn create_order(
-    Extension(claims): Extension<Claims>,
-    State(pool): State<PgPool>,
-    Json(req): Json<CreateOrderRequest>,
-) -> Result<Json<OrderResponse>, ApiError> {
-    check_permission(&claims, "orders:create")?;
-
-    let order = OrderRepository::create(&pool, req).await?;
-    Ok(Json(order.into()))
-}
-
-// update 和 delete 方法同理
-```
-
-#### 6. 注册路由
-```rust
-// src/api/mod.rs
-let protected_routes = Router::new()
-    .route("/orders",
-        get(routes::list_orders)
-        .post(routes::create_order))
-    .route("/orders/{id}",
-        get(routes::get_order)
-        .put(routes::update_order)
-        .delete(routes::delete_order))
-    // ... 其他路由
-    .layer(axum_middleware::from_fn_with_state(
-        state.clone(),
-        middleware::auth_middleware,
-    ));
-```
-
-#### 7. 更新用户权限
-```sql
--- 给用户添加权限
-UPDATE users
-SET permissions = '["orders:read", "orders:create"]'::jsonb
-WHERE username = 'user1';
-
--- 或使用通配符
-UPDATE users
-SET permissions = '["orders:*"]'::jsonb
-WHERE username = 'manager';
-```
-
-### 参考实现
-
-查看 **suppliers** 相关代码获取完整示例：
-- `src/api/routes/suppliers.rs` - 路由实现（含权限检查）
-- `src/db/repositories/suppliers.rs` - 数据访问层
-- `src/dto/suppliers.rs` - 数据传输对象
-
-## 开发工具
-
-### 数据库迁移
-
-```bash
-# 创建新迁移
-sqlx migrate add migration_name
-
-# 运行迁移
-sqlx migrate run
-
-# 回滚迁移
-sqlx migrate revert
-```
-
-### 生成 SQLx 元数据（离线编译）
-
-```bash
-DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale cargo sqlx prepare
-```
-
-## License
-
-MIT
+更正可修改方向、数量、单价与备注。每笔流水保存当时的单位、换算率、前置库存和成本。新增时锁住商品行，更正和删除从原始快照起按流水顺序重算。任何中间余额为负都会回滚。

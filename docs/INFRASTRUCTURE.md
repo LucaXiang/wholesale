@@ -1,5 +1,7 @@
 # 基础设施功能文档
 
+> 本文保留早期架构和开发背景。当前命令、数据库结构与认证约定请以[项目说明](../README.md)、[升级说明](UPGRADE.md)及 [API 文档](../api-server/README.md)为准。
+
 本文档描述项目的基础设施增强功能，包括日志、错误处理、配置管理、性能监控和开发工具。
 
 ## 目录
@@ -345,8 +347,8 @@ let user = UserRepository::find_by_id(&pool, id)
 
 ✅ **推荐**:
 ```bash
-# .env
-JWT_SECRET=your-super-secret-jwt-key-change-this-in-production-min-32-chars
+# 在本机生成随机值，另存到受保护的环境配置
+export JWT_SECRET="$(openssl rand -hex 32)"
 ```
 
 ❌ **不推荐**:

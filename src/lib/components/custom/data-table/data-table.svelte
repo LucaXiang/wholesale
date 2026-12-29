@@ -1,8 +1,10 @@
-<script lang="ts">
-	import SvelteTable from "svelte-table";
-	import { Input } from "$lib/components/ui/input";
-	import { Button, buttonVariants } from "$lib/components/ui/button";
-	import { setContext } from "svelte";
+<script lang="ts" generics="T extends {id: number}">
+	import type { ColumnConfig } from "#lib/types/crud-page.ts";
+
+	import { Input } from "#lib/components/ui/input/index.ts";
+	import { Button, buttonVariants } from "#lib/components/ui/button/index.ts";
+	import { setContext, onDestroy, untrack } from "svelte";
+	import { MediaQuery } from "svelte/reactivity";
 	import { writable } from "svelte/store";
 	import {
 		ChevronLeft,
@@ -16,30 +18,30 @@
 		ArrowDown,
 		ArrowUpDown,
 	} from "@lucide/svelte";
-	import * as Select from "$lib/components/ui/select";
-	import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+	import * as Select from "#lib/components/ui/select/index.ts";
+	import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.ts";
 	import DataTableColumnReorder from "./data-table-column-reorder.svelte";
-	import { browser } from "$app/environment";
+	import { browser } from "$app/env";
 
 	interface Props {
-		data: any[];
-		columns: any[];
+		data: T[];
+		columns: ColumnConfig<T>[];
 		searchKey?: string;
 		searchQuery?: string;
 		placeholder?: string;
 		className?: string;
-		selected?: string[];
+		selected?: number[];
 		manualPagination?: boolean;
 		totalCount?: number;
 		isLoading?: boolean;
 		page?: number;
 		pageSize?: number;
-        sortBy?: string;
-        sortOrder?: number;
+		sortBy?: string;
+		sortOrder?: number;
 		onSearch?: (value: string) => void;
 		onPaginationChange?: (page: number, pageSize: number) => void;
-		onSelectionChange?: (selected: string[]) => void;
-        onSortChange?: (sortBy: string, sortOrder: number) => void;
+		onSelectionChange?: (selected: number[]) => void;
+		onSortChange?: (sortBy: string, sortOrder: number) => void;
 		debounceTime?: number;
 		storageKey?: string;
 	}
@@ -59,12 +61,12 @@
 		isLoading = false,
 		page = $bindable(1),
 		pageSize = $bindable(10),
-        sortBy = $bindable(""),
-        sortOrder = $bindable(1),
+		sortBy = $bindable(""),
+		sortOrder = $bindable(1),
 		onSearch = undefined, // (value: string) => void
 		onPaginationChange = undefined, // (page: number, pageSize: number) => void
-		onSelectionChange = undefined, // (selected: string[]) => void
-        onSortChange = undefined, // (sortBy: string, sortOrder: number) => void
+		onSelectionChange = undefined, // (selected: number[]) => void
+		onSortChange = undefined, // (sortBy: string, sortOrder: number) => void
 		debounceTime = 500,
 		storageKey = undefined,
 		toolbar,
@@ -72,7 +74,11 @@
 
 	let debouncedQuery = $state("");
 	let timer = $state<ReturnType<typeof setTimeout> | undefined>(undefined);
-	let hiddenColumnKeys = $state<string[]>([]);
+	onDestroy(() => clearTimeout(timer));
+	let hiddenColumnKeys = $state<string[]>(
+		untrack(() => columns.filter((c) => c.hidden).map((c) => c.key)),
+	);
+	const narrow = new MediaQuery("(max-width: 639px)");
 	let tableContainer = $state<HTMLDivElement | null>(null);
 	let hasScrolled = $state(false);
 	let isAtStart = $state(true);
@@ -106,12 +112,13 @@
 	let orderedColumns = $derived.by(() => {
 		if (!columnOrder.length) return columns;
 
-		const isFixedLeft = (c: any) => c.sticky === "left" || c.key === "select" || c.key === "id";
-		const isFixedRight = (c: any) => c.sticky === "right" || c.key === "actions";
+		const isFixedLeft = (c: ColumnConfig<T>) =>
+			c.sticky === "left" || c.key === "select" || c.key === "id";
+		const isFixedRight = (c: ColumnConfig<T>) => c.sticky === "right" || c.key === "actions";
 
 		const leftCols = columns.filter(isFixedLeft);
 		const rightCols = columns.filter(isFixedRight);
-		const middleCols = columns.filter((c: any) => !isFixedLeft(c) && !isFixedRight(c));
+		const middleCols = columns.filter((c: ColumnConfig<T>) => !isFixedLeft(c) && !isFixedRight(c));
 
 		const sortedMiddle = [...middleCols].sort((a, b) => {
 			const idxA = columnOrder.indexOf(a.key);
@@ -129,10 +136,10 @@
 	let visibleColumns = $derived(
 		orderedColumns
 			.filter(
-				(c: any) =>
+				(c: ColumnConfig<T>) =>
 					c.sticky === "right" || c.key === "actions" || !hiddenColumnKeys.includes(c.key),
 			)
-			.map((c: any, index: number) => {
+			.map((c: ColumnConfig<T>, index: number) => {
 				// Right Sticky (Actions)
 				if (c.sticky === "right" || c.key === "actions") {
 					return {
@@ -163,16 +170,33 @@
 
 	let searchableColumns = $derived(
 		orderedColumns.filter(
-			(c: any) => c.title && c.key && c.key !== "actions" && c.sticky !== "right",
+			(c: ColumnConfig<T>) => c.title && c.key && c.key !== "actions" && c.sticky !== "right",
 		),
 	);
 
 	let currentSearchTitle = $derived(
 		searchKey === "all"
 			? "全部"
-			: searchableColumns.find((c: any) => c.key === searchKey)?.title || "搜索字段",
+			: searchableColumns.find((c: ColumnConfig<T>) => c.key === searchKey)?.title || "搜索字段",
 	);
 
+	const fields = $derived(visibleColumns.filter((c) => !c.headerComponent && c.key !== "actions"));
+	const heading = $derived(
+		["name", "product_name", "username", "sku"]
+			.map((key) => fields.find((c) => c.key === key))
+			.find(Boolean) ?? fields[0],
+	);
+	const actions = $derived(visibleColumns.find((c) => c.key === "actions"));
+	const selection = $derived(visibleColumns.find((c) => c.headerComponent));
+	const sortable = $derived(fields.filter((c) => c.sortable));
+
+	function changeMobileSort(event: Event) {
+		const value = (event.currentTarget as HTMLSelectElement).value;
+		const [key, direction] = value.split(":");
+		sortBy = key;
+		sortOrder = direction === "desc" ? -1 : 1;
+		onSortChange?.(sortBy, sortOrder);
+	}
 	// Handle search input changes
 	function handleSearch(e: Event) {
 		const value = (e.target as HTMLInputElement).value;
@@ -229,20 +253,20 @@
 	});
 
 	// Create a context for the checkbox adapter to access selection state
-	const selectionStore = writable<string[]>([]);
-	const pageIdsStore = writable<string[]>([]);
+	const selectionStore = writable<number[]>([]);
+	const pageIdsStore = writable<number[]>([]);
 
 	$effect(() => {
 		selectionStore.set(selected);
 	});
 
 	$effect(() => {
-		pageIdsStore.set(displayData.map((row: any) => row.id));
+		pageIdsStore.set(displayData.map((row) => row.id));
 	});
 
-	function toggleSelection(id: string) {
+	function toggleSelection(id: number) {
 		if (selected.includes(id)) {
-			selected = selected.filter((i: string) => i !== id);
+			selected = selected.filter((i: number) => i !== id);
 		} else {
 			selected = [...selected, id];
 		}
@@ -251,9 +275,9 @@
 		}
 	}
 
-	function toggleAll(ids: string[]) {
+	function toggleAll(ids: number[]) {
 		if (ids.every((id) => selected.includes(id))) {
-			selected = selected.filter((i: string) => !ids.includes(i));
+			selected = selected.filter((i: number) => !ids.includes(i));
 		} else {
 			const newSelected = [...selected];
 			ids.forEach((id) => {
@@ -280,8 +304,8 @@
 	// Filtering
 	let filteredData = $derived(
 		!manualPagination && debouncedQuery
-			? data.filter((row: any) => {
-					const value = row[searchKey];
+			? data.filter((row) => {
+					const value = row[searchKey as keyof T];
 					return value && String(value).toLowerCase().includes(debouncedQuery.toLowerCase());
 				})
 			: data,
@@ -315,12 +339,12 @@
 
 	let sortedData = $derived.by(() => {
 		if (manualPagination || !sortBy) return filteredData;
-		const col = columns.find((c: any) => c.key === sortBy);
+		const col = columns.find((c: ColumnConfig<T>) => c.key === sortBy);
 		if (!col) return filteredData;
 
 		return [...filteredData].sort((a, b) => {
-			const valA = col.value ? col.value(a) : a[col.key];
-			const valB = col.value ? col.value(b) : b[col.key];
+			const valA = col.value ? (col.value(a) ?? "") : String(a[col.key as keyof T]);
+			const valB = col.value ? (col.value(b) ?? "") : String(b[col.key as keyof T]);
 
 			if (valA < valB) return -1 * sortOrder;
 			if (valA > valB) return 1 * sortOrder;
@@ -330,7 +354,7 @@
 
 	// Pagination calculations
 	let totalItems = $derived(manualPagination ? totalCount : filteredData.length);
-	let totalPages = $derived(Math.ceil(totalItems / pageSize));
+	let totalPages = $derived(Math.max(1, Math.ceil(totalItems / pageSize)));
 
 	// Final data to display
 	let displayData = $derived(
@@ -370,7 +394,7 @@
 	// Update shadows when data changes
 	$effect(() => {
 		// Watch displayData
-		displayData;
+		void displayData;
 		// Recheck shadows after data changes (use setTimeout to wait for DOM update)
 		if (tableContainer) {
 			setTimeout(updateScrollShadows, 0);
@@ -378,24 +402,35 @@
 	});
 </script>
 
+{#snippet cell(col: ColumnConfig<T>, row: T)}
+	{#if col.renderComponent}<col.renderComponent {row} />
+	{:else}{(col.value ? col.value(row) : row[col.key as keyof T]) ?? "—"}{/if}
+{/snippet}
+
 <div class="w-full {className}">
 	<div class="flex flex-wrap items-center justify-between gap-2 py-4">
-		<div class="flex min-w-0 flex-1 items-center gap-2">
+		<div class="search-controls flex min-w-0 basis-full items-center gap-2 lg:flex-1">
 			<Select.Root type="single" value={searchKey} onValueChange={handleSearchKeyChange}>
-				<Select.Trigger class="w-30 shrink-0">
+				<Select.Trigger aria-label="搜索字段" class="w-26 shrink-0">
 					{currentSearchTitle}
 				</Select.Trigger>
 				<Select.Content>
 					<Select.Item value="all">全部</Select.Item>
-					{#each searchableColumns as col}
+					{#each searchableColumns as col (col.key)}
 						<Select.Item value={col.key}>{col.title}</Select.Item>
 					{/each}
 				</Select.Content>
 			</Select.Root>
-			<Input {placeholder} value={searchQuery} oninput={handleSearch} class="max-w-75 min-w-55" />
+			<Input
+				{placeholder}
+				value={searchQuery}
+				oninput={handleSearch}
+				aria-label={placeholder}
+				class="max-w-80 min-w-0"
+			/>
 			{@render toolbar?.()}
 		</div>
-		<div class="flex shrink-0 items-center gap-4">
+		<div class="flex flex-wrap items-center gap-2">
 			{#if isLoading}
 				<div class="text-muted-foreground flex items-center text-sm">
 					<LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
@@ -423,7 +458,7 @@
 					显示列
 				</DropdownMenu.Trigger>
 				<DropdownMenu.Content align="end">
-					{#each columns.filter((c: any) => c.title && c.key !== "actions" && c.sticky !== "right") as col}
+					{#each columns.filter((c: ColumnConfig<T>) => c.title && c.key !== "actions" && c.sticky !== "right") as col (col.key)}
 						<DropdownMenu.CheckboxItem
 							checked={!hiddenColumnKeys.includes(col.key)}
 							onSelect={(e) => e.preventDefault()}
@@ -444,7 +479,7 @@
 	</div>
 	<div
 		bind:this={tableContainer}
-		class="table-container relative min-h-78.75 overflow-x-scroll overflow-y-auto rounded-md border p-0"
+		class="table-container relative min-h-32 overflow-x-auto overflow-y-auto rounded-md border p-0 sm:min-h-78.75"
 		data-scroll-start={isAtStart ? "" : undefined}
 		data-scroll-end={isAtEnd ||
 		(tableContainer && tableContainer.scrollWidth <= tableContainer.clientWidth)
@@ -463,75 +498,139 @@
 				暂无数据
 			</div>
 		{/if}
-		<table class="w-full min-w-full caption-bottom text-sm">
-			<thead
-				class="[&_th]:text-muted-foreground whitespace-nowrap [&_th]:h-12 [&_th]:px-4 [&_th]:text-left [&_th]:align-middle [&_th]:font-medium [&_th:has([role=checkbox])]:pr-0 [&_tr]:border-b"
-			>
-				<tr>
-					{#each visibleColumns as col}
-						<th
-							class={(col.headerClass || "") +
-								(col.sortable
-									? " cursor-pointer select-none hover:bg-muted/50 transition-colors"
-									: "")}
-							onclick={() => col.sortable && handleSort(col.key)}
-							role={col.sortable ? "button" : undefined}
-							tabindex={col.sortable ? 0 : undefined}
-						>
-							<div
-								class={"flex items-center gap-2 " +
-									(col.headerClass?.includes("text-right") ? "justify-end" : "")}
-							>
-								{#if col.headerComponent}
-									<col.headerComponent />
-								{:else}
-									{col.title}
-								{/if}
-
-								{#if col.sortable}
-									{#if sortBy === col.key}
-										{#if sortOrder === 1}
-											<ArrowUp class="text-primary h-3.5 w-3.5" />
-										{:else}
-											<ArrowDown class="text-primary h-3.5 w-3.5" />
-										{/if}
-									{:else}
-										<ArrowUpDown class="text-muted-foreground/30 h-3.5 w-3.5" />
-									{/if}
-								{/if}
-							</div>
-						</th>
-					{/each}
-				</tr>
-			</thead>
-			<tbody>
-				{#each displayData as row (row.id)}
-					<tr
-						class={"group border-b transition-colors " +
-							(selected.includes(row.id) ? "bg-primary/10 selected-row" : "hover:bg-muted/50")}
+		{#if narrow.current}
+			<div class="mobile-sort bg-muted flex min-h-12 items-center gap-3 px-4 text-sm">
+				{#if selection?.headerComponent}<div class="shrink-0">
+						<selection.headerComponent />
+					</div>{/if}
+				<span class="text-muted-foreground whitespace-nowrap">共 {totalItems} 条</span>
+				{#if sortable.length}
+					<select
+						aria-label="排序方式"
+						class="ml-auto min-h-11 max-w-[62%] bg-transparent"
+						value={sortBy ? sortBy + ":" + (sortOrder === 1 ? "asc" : "desc") : ""}
+						onchange={changeMobileSort}
 					>
-						{#each visibleColumns as col}
-							<td
-								class={"p-4 align-middle whitespace-nowrap [&:has([role=checkbox])]:p-0 [&:has([role=checkbox])]:text-center " +
-									(col.class || "")}
+						<option value="">默认排序</option>
+						{#each sortable as col (col.key)}
+							<option value={col.key + ":asc"}>{col.title} ↑</option>
+							<option value={col.key + ":desc"}>{col.title} ↓</option>
+						{/each}
+					</select>
+				{/if}
+			</div>
+			<div class="divide-y">
+				{#each displayData as row (row.id)}
+					<div class={["flex gap-3 px-4", selected.includes(row.id) && "bg-accent"]}>
+						{#if selection}<div class="mt-4 size-4 shrink-0">
+								{@render cell(selection, row)}
+							</div>{/if}
+						<details class="min-w-0 flex-1 text-sm">
+							<summary
+								class="marker:text-muted-foreground cursor-pointer py-3.5 font-semibold break-words"
 							>
-								{#if col.renderComponent}
-									<col.renderComponent {row} />
-								{:else}
-									{col.value ? col.value(row) : row[col.key]}
-								{/if}
-							</td>
+								{#if heading}{@render cell(heading, row)}{:else}#{row.id}{/if}
+								<span
+									class="text-muted-foreground mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs font-normal"
+								>
+									{#each fields
+										.filter((c) => c !== heading && !c.renderComponent)
+										.slice(0, 3) as col (col.key)}
+										<span>
+											{#if col.key === "stock_quantity"}库存
+											{/if}{@render cell(col, row)}
+										</span>
+									{/each}
+								</span>
+							</summary>
+							<dl class="space-y-2 pb-3">
+								{#each fields.filter((c) => c !== heading) as col (col.key)}
+									<div class="flex justify-between gap-3">
+										<dt class="text-muted-foreground shrink-0">{col.title}</dt>
+										<dd class="text-right break-all">{@render cell(col, row)}</dd>
+									</div>
+								{/each}
+							</dl>
+							{#if actions}<div class="border-t py-2 [&_button]:size-11">
+									{@render cell(actions, row)}
+								</div>{/if}
+						</details>
+					</div>
+				{/each}
+			</div>
+		{:else}
+			<table class="w-full min-w-full caption-bottom text-sm">
+				<thead
+					class="[&_th]:text-muted-foreground whitespace-nowrap [&_th]:h-12 [&_th]:px-4 [&_th]:text-left [&_th]:align-middle [&_th]:font-medium [&_th:has([role=checkbox])]:pr-0 [&_tr]:border-b"
+				>
+					<tr>
+						{#each visibleColumns as col (col.key)}
+							<th
+								class={(col.headerClass || "") +
+									(col.sortable
+										? " hover:bg-muted/50 cursor-pointer transition-colors select-none"
+										: "")}
+								scope="col"
+								aria-sort={sortBy === col.key
+									? sortOrder === 1
+										? "ascending"
+										: "descending"
+									: undefined}
+							>
+								{#if col.sortable}<button
+										type="button"
+										class={[
+											"flex min-h-11 w-full items-center gap-2",
+											col.headerClass?.includes("text-right") && "justify-end",
+										]}
+										onclick={() => handleSort(col.key)}
+									>
+										{col.title}
+										{#if sortBy === col.key}{#if sortOrder === 1}<ArrowUp
+													size={14}
+												/>{:else}<ArrowDown size={14} />{/if}{:else}<ArrowUpDown size={14} />{/if}
+									</button>{:else}
+									<div
+										class={"flex items-center gap-2 " +
+											(col.headerClass?.includes("text-right") ? "justify-end" : "")}
+									>
+										{#if col.headerComponent}
+											<col.headerComponent />
+										{:else}
+											{col.title}
+										{/if}
+									</div>{/if}
+							</th>
 						{/each}
 					</tr>
-				{/each}
-			</tbody>
-		</table>
+				</thead>
+				<tbody>
+					{#each displayData as row (row.id)}
+						<tr
+							class={"group border-b transition-colors " +
+								(selected.includes(row.id) ? "bg-primary/10 selected-row" : "hover:bg-muted/50")}
+						>
+							{#each visibleColumns as col (col.key)}
+								<td
+									class={"p-4 align-middle whitespace-nowrap [&:has([role=checkbox])]:p-0 [&:has([role=checkbox])]:text-center " +
+										(col.class || "")}
+								>
+									{@render cell(col, row)}
+								</td>
+							{/each}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
 	</div>
 
-	<div class="flex items-center justify-between py-4">
+	<div
+		class="flex flex-wrap items-center justify-between gap-3 py-4 [&>div:last-child]:max-sm:flex-wrap [&>div:last-child]:max-sm:gap-1 [&>div:last-child]:max-sm:space-x-0"
+	>
 		<div class="flex items-center gap-4">
 			<div class="text-muted-foreground flex-1 text-sm">
-				已选 {selected.length} / {totalItems} 项
+				{#if selection}已选 {selected.length} / {totalItems} 项{:else}共 {totalItems} 条{/if}
 			</div>
 			{#if !hasScrolled && tableContainer && tableContainer.scrollWidth > tableContainer.clientWidth}
 				<div
@@ -549,15 +648,15 @@
 				</div>
 			{/if}
 		</div>
-		<div class="flex items-center space-x-6 lg:space-x-8">
+		<div class="flex flex-wrap items-center gap-3 lg:gap-6">
 			<div class="flex items-center space-x-2">
 				<p class="text-sm font-medium">每页显示</p>
 				<Select.Root type="single" value={String(pageSize)} onValueChange={handlePageSizeChange}>
-					<Select.Trigger class="h-8 w-17.5">
+					<Select.Trigger aria-label="每页数量" class="h-8 w-17.5">
 						{pageSize}
 					</Select.Trigger>
 					<Select.Content>
-						{#each [5, 10, 15, 20, 25] as size}
+						{#each [5, 10, 15, 20, 25] as size (size)}
 							<Select.Item value={String(size)}>{size}</Select.Item>
 						{/each}
 					</Select.Content>
@@ -616,78 +715,8 @@
 />
 
 <style>
-	/* Force scrollbar to be always visible */
 	.table-container {
-		scrollbar-width: thin; /* Firefox */
-		scrollbar-color: hsl(var(--border)) hsl(var(--muted) / 0.3); /* Firefox: thumb and track */
-	}
-
-	/* Webkit browsers (Chrome, Safari, Edge) - Override macOS system defaults */
-	.table-container::-webkit-scrollbar {
-		-webkit-appearance: none; /* Critical for macOS */
-		height: 16px;
-		width: 16px;
-	}
-
-	.table-container::-webkit-scrollbar-track {
-		background: hsl(var(--muted) / 0.5);
-		border-radius: 8px;
-		margin: 4px;
-	}
-
-	.table-container::-webkit-scrollbar-thumb {
-		background: hsl(var(--primary) / 0.6);
-		border-radius: 8px;
-		border: 2px solid hsl(var(--muted) / 0.5);
-		min-width: 60px;
-		min-height: 60px;
-	}
-
-	.table-container::-webkit-scrollbar-thumb:hover {
-		background: hsl(var(--primary) / 0.8);
-	}
-
-	.table-container::-webkit-scrollbar-thumb:active {
-		background: hsl(var(--primary));
-	}
-
-	/* Ensure scrollbar button/corners are styled */
-	.table-container::-webkit-scrollbar-corner {
-		background: hsl(var(--muted) / 0.5);
-	}
-
-	/* Gradient shadows to indicate more content */
-	.table-container::before,
-	.table-container::after {
-		content: "";
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		width: 40px;
-		pointer-events: none;
-		z-index: 15;
-		opacity: 0;
-		transition: opacity 0.3s ease;
-	}
-
-	/* Left shadow */
-	.table-container::before {
-		left: 0;
-		background: linear-gradient(to right, hsl(var(--card)), transparent);
-	}
-
-	/* Right shadow */
-	.table-container::after {
-		right: 0;
-		background: linear-gradient(to left, hsl(var(--card)), transparent);
-	}
-
-	/* Show shadows when scrollable */
-	.table-container:not([data-scroll-start])::before {
-		opacity: 1;
-	}
-
-	.table-container:not([data-scroll-end])::after {
-		opacity: 1;
+		scrollbar-width: thin;
+		scrollbar-color: var(--border) transparent;
 	}
 </style>

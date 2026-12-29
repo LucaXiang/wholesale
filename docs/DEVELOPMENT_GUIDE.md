@@ -1,5 +1,7 @@
 # 功能开发完整指南
 
+> 本文保留早期架构和开发背景。当前命令、数据库结构与认证约定请以[项目说明](../README.md)、[升级说明](UPGRADE.md)及 [API 文档](../api-server/README.md)为准。
+
 本指南以添加 **产品管理 (Products)** 功能为完整示例，展示从数据库到前端的完整开发流程。
 
 ## 目录
@@ -98,7 +100,7 @@ CREATE TRIGGER update_products_updated_at
 ### 1.3 运行迁移
 
 ```bash
-DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale sqlx migrate run
+sqlx migrate run  # DATABASE_URL comes from the environment
 ```
 
 ### 1.4 验证

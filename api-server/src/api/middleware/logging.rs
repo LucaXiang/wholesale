@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Request, MatchedPath},
+    extract::{MatchedPath, Request},
     http::StatusCode,
     middleware::Next,
     response::Response,
@@ -14,13 +14,10 @@ use std::time::Instant;
 /// - Response status code
 /// - Request duration
 /// - Client IP (if available)
-pub async fn request_logging_middleware(
-    req: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
+pub async fn request_logging_middleware(req: Request, next: Next) -> Result<Response, StatusCode> {
     let start = Instant::now();
     let method = req.method().clone();
-    let uri = req.uri().clone();
+    let uri = req.uri().path().to_owned();
 
     // Extract matched path (route pattern) if available
     let matched_path = req
@@ -98,10 +95,7 @@ pub async fn request_logging_middleware(
 }
 
 /// Middleware to add request ID to all logs within the request scope
-pub async fn request_id_middleware(
-    mut req: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
+pub async fn request_id_middleware(mut req: Request, next: Next) -> Result<Response, StatusCode> {
     use uuid::Uuid;
 
     // Generate or extract request ID
@@ -126,10 +120,9 @@ pub async fn request_id_middleware(
     let mut response = next.run(req).await;
 
     // Add request ID to response headers
-    response.headers_mut().insert(
-        "x-request-id",
-        request_id.parse().unwrap(),
-    );
+    response
+        .headers_mut()
+        .insert("x-request-id", request_id.parse().unwrap());
 
     Ok(response)
 }

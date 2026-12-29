@@ -11,10 +11,10 @@ export interface PageConfig {
 	// 可扩展：列可见性、排序等
 	visibleColumns?: string[];
 	sortKey?: string;
-	sortOrder?: 'asc' | 'desc';
+	sortOrder?: "asc" | "desc";
 }
 
-const CONFIG_PREFIX = 'page_config_';
+const CONFIG_PREFIX = "page_config_";
 
 /**
  * 保存页面配置到 localStorage
@@ -23,7 +23,7 @@ export function savePageConfig(pageKey: string, config: PageConfig): void {
 	try {
 		localStorage.setItem(CONFIG_PREFIX + pageKey, JSON.stringify(config));
 	} catch (error) {
-		console.warn('Failed to save page config:', error);
+		console.warn("Failed to save page config:", error);
 	}
 }
 
@@ -35,7 +35,7 @@ export function loadPageConfig(pageKey: string): PageConfig | null {
 		const data = localStorage.getItem(CONFIG_PREFIX + pageKey);
 		return data ? JSON.parse(data) : null;
 	} catch (error) {
-		console.warn('Failed to load page config:', error);
+		console.warn("Failed to load page config:", error);
 		return null;
 	}
 }
@@ -47,7 +47,7 @@ export function clearPageConfig(pageKey: string): void {
 	try {
 		localStorage.removeItem(CONFIG_PREFIX + pageKey);
 	} catch (error) {
-		console.warn('Failed to clear page config:', error);
+		console.warn("Failed to clear page config:", error);
 	}
 }
 
@@ -57,23 +57,23 @@ export function clearPageConfig(pageKey: string): void {
 export function loadConfigFromURL(searchParams: URLSearchParams): PageConfig {
 	const config: PageConfig = {};
 
-	const page = searchParams.get('page');
+	const page = searchParams.get("page");
 	if (page) config.page = parseInt(page, 10);
 
-	const pageSize = searchParams.get('pageSize');
+	const pageSize = searchParams.get("pageSize");
 	if (pageSize) config.pageSize = parseInt(pageSize, 10);
 
-	const searchQuery = searchParams.get('search');
+	const searchQuery = searchParams.get("search");
 	if (searchQuery) config.searchQuery = searchQuery;
 
-	const searchKey = searchParams.get('searchKey');
+	const searchKey = searchParams.get("searchKey");
 	if (searchKey) config.searchKey = searchKey;
 
-	const sortKey = searchParams.get('sortKey');
+	const sortKey = searchParams.get("sortKey");
 	if (sortKey) config.sortKey = sortKey;
 
-	const sortOrder = searchParams.get('sortOrder');
-	if (sortOrder === 'asc' || sortOrder === 'desc') config.sortOrder = sortOrder;
+	const sortOrder = searchParams.get("sortOrder");
+	if (sortOrder === "asc" || sortOrder === "desc") config.sortOrder = sortOrder;
 
 	return config;
 }
@@ -85,22 +85,22 @@ export function configToURLParams(config: PageConfig): URLSearchParams {
 	const params = new URLSearchParams();
 
 	if (config.page !== undefined && config.page !== 1) {
-		params.set('page', config.page.toString());
+		params.set("page", config.page.toString());
 	}
 	if (config.pageSize !== undefined && config.pageSize !== 10) {
-		params.set('pageSize', config.pageSize.toString());
+		params.set("pageSize", config.pageSize.toString());
 	}
 	if (config.searchQuery) {
-		params.set('search', config.searchQuery);
+		params.set("search", config.searchQuery);
 	}
-	if (config.searchKey && config.searchKey !== 'all') {
-		params.set('searchKey', config.searchKey);
+	if (config.searchKey && config.searchKey !== "all") {
+		params.set("searchKey", config.searchKey);
 	}
 	if (config.sortKey) {
-		params.set('sortKey', config.sortKey);
+		params.set("sortKey", config.sortKey);
 	}
 	if (config.sortOrder) {
-		params.set('sortOrder', config.sortOrder);
+		params.set("sortOrder", config.sortOrder);
 	}
 
 	return params;
@@ -112,11 +112,11 @@ export function configToURLParams(config: PageConfig): URLSearchParams {
 export function mergeConfigs(
 	urlConfig: PageConfig,
 	cachedConfig: PageConfig | null,
-	defaultConfig: PageConfig
+	defaultConfig: PageConfig,
 ): PageConfig {
 	return {
 		...defaultConfig,
 		...(cachedConfig || {}),
-		...urlConfig
+		...urlConfig,
 	};
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { platform } from '$lib/stores/platform.svelte';
+	import { platform } from "#lib/stores/platform.svelte.ts";
 
 	/**
 	 * Platform badge component
@@ -7,14 +7,9 @@
 	 */
 </script>
 
-<div class="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm">
+<div class="bg-muted inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm">
 	{#if platform.isTauri}
-		<svg
-			class="h-4 w-4 text-blue-500"
-			fill="none"
-			stroke="currentColor"
-			viewBox="0 0 24 24"
-		>
+		<svg class="h-4 w-4 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 			<path
 				stroke-linecap="round"
 				stroke-linejoin="round"

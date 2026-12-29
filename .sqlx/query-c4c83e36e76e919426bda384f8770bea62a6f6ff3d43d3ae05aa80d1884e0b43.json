@@ -1,0 +1,241 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id,\n                name,\n                description,\n                target_type as \"target_type: TargetType\",\n                target_id,\n                scope as \"scope: Scope\",\n                scope_id,\n                modifier_type as \"modifier_type: ModifierType\",\n                modifier_value,\n                valid_from,\n                valid_until,\n                priority,\n                is_active,\n                created_at,\n                updated_at\n            FROM pricing_rules\n            WHERE scope = $1 AND scope_id = $2 AND is_active = true\n            ORDER BY priority DESC\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target_type: TargetType",
+        "type_info": {
+          "Custom": {
+            "name": "target_type_enum",
+            "kind": {
+              "Enum": [
+                "GROUP",
+                "CUSTOMER"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "target_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "target_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "scope: Scope",
+        "type_info": {
+          "Custom": {
+            "name": "scope_enum",
+            "kind": {
+              "Enum": [
+                "GLOBAL",
+                "CATEGORY",
+                "TAG",
+                "PRODUCT"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "scope_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "scope_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "modifier_type: ModifierType",
+        "type_info": {
+          "Custom": {
+            "name": "modifier_type_enum",
+            "kind": {
+              "Enum": [
+                "PERCENTAGE",
+                "FIXED_AMOUNT"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "modifier_type"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "modifier_value",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "modifier_value"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "valid_from",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "valid_from"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "valid_until",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "valid_until"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "priority",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "priority"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "scope_enum",
+            "kind": {
+              "Enum": [
+                "GLOBAL",
+                "CATEGORY",
+                "TAG",
+                "PRODUCT"
+              ]
+            }
+          }
+        },
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c4c83e36e76e919426bda384f8770bea62a6f6ff3d43d3ae05aa80d1884e0b43"
+}

@@ -1,17 +1,17 @@
 <script lang="ts">
-	import * as Select from '$lib/components/ui/select';
-	import { getCustomerGroupsApi, type CustomerGroup } from '$lib/api/client';
-	import { onMount } from 'svelte';
+	import * as Select from "#lib/components/ui/select/index.ts";
+	import { getCustomerGroupsApi, type CustomerGroup } from "#lib/api/client.ts";
+	import { onMount } from "svelte";
 
 	let {
 		value = $bindable(null),
 		disabled = false,
-		placeholder = '选择客户组'
-	} = $props<{
+		placeholder = "选择客户组",
+	}: {
 		value: number | null;
 		disabled?: boolean;
 		placeholder?: string;
-	}>();
+	} = $props();
 
 	let customerGroups = $state<CustomerGroup[]>([]);
 	let isLoading = $state(false);
@@ -21,7 +21,7 @@
 		try {
 			customerGroups = await getCustomerGroupsApi();
 		} catch (error) {
-			console.error('Failed to load customer groups:', error);
+			console.error("Failed to load customer groups:", error);
 		} finally {
 			isLoading = false;
 		}
@@ -38,12 +38,7 @@
 	}
 </script>
 
-<Select.Root
-	type="single"
-	{disabled}
-	value={selectedValue}
-	onValueChange={handleValueChange}
->
+<Select.Root type="single" {disabled} value={selectedValue} onValueChange={handleValueChange}>
 	<Select.Trigger class="w-full">
 		<span class="text-muted-foreground">{placeholder}</span>
 	</Select.Trigger>
@@ -58,7 +53,7 @@
 				<Select.Item value={String(group.id)}>
 					{group.name}
 					{#if group.description}
-						<span class="text-muted-foreground text-xs ml-2">- {group.description}</span>
+						<span class="text-muted-foreground ml-2 text-xs">- {group.description}</span>
 					{/if}
 				</Select.Item>
 			{/each}

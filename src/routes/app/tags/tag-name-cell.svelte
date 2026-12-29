@@ -1,16 +1,16 @@
 <script lang="ts">
-	import type { TagWithUsage } from '$lib/api/client';
+	import type { TagWithUsage } from "#lib/api/client.ts";
 
 	type TagRow = TagWithUsage & {
 		onEdit?: () => void;
 		onDelete?: () => void;
 	};
 
-	let { row } = $props<{ row: TagRow }>();
+	let { row }: { row: TagRow } = $props();
 </script>
 
 <div
-	class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+	class="focus:ring-ring inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus:ring-2 focus:ring-offset-2 focus:outline-none"
 	style="background-color: {row.color}20; color: {row.color}; border-color: {row.color}40;"
 >
 	{row.name}

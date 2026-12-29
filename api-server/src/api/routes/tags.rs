@@ -7,9 +7,9 @@ use crate::dto::tags::{
     UpdateTagRequest,
 };
 use axum::{
+    Extension, Json,
     extract::{Path, State},
     http::StatusCode,
-    Extension, Json,
 };
 use sqlx::PgPool;
 
@@ -112,9 +112,7 @@ pub async fn update_tag(
 
     // Prevent updating system tags
     if existing_tag.is_system {
-        return Err(ApiError::Forbidden(
-            "Cannot update system tag".to_string(),
-        ));
+        return Err(ApiError::Forbidden("Cannot update system tag".to_string()));
     }
 
     // Validation
@@ -129,21 +127,21 @@ pub async fn update_tag(
         }
 
         // Check for duplicate name (excluding current tag)
-        if let Ok(Some(existing)) = TagRepository::find_by_name(&pool, name).await {
-            if existing.id != id {
-                return Err(ApiError::Conflict(
-                    "A tag with this name already exists".to_string(),
-                ));
-            }
+        if let Ok(Some(existing)) = TagRepository::find_by_name(&pool, name).await
+            && existing.id != id
+        {
+            return Err(ApiError::Conflict(
+                "A tag with this name already exists".to_string(),
+            ));
         }
     }
 
-    if let Some(ref color) = req.color {
-        if !color.starts_with('#') || color.len() != 7 {
-            return Err(ApiError::ValidationError(
-                "Color must be in hex format (#RRGGBB)".to_string(),
-            ));
-        }
+    if let Some(ref color) = req.color
+        && (!color.starts_with('#') || color.len() != 7)
+    {
+        return Err(ApiError::ValidationError(
+            "Color must be in hex format (#RRGGBB)".to_string(),
+        ));
     }
 
     let args = TagUpdateArgs {
@@ -172,9 +170,7 @@ pub async fn delete_tag(
 
     // Prevent deleting system tags
     if existing_tag.is_system {
-        return Err(ApiError::Forbidden(
-            "Cannot delete system tag".to_string(),
-        ));
+        return Err(ApiError::Forbidden("Cannot delete system tag".to_string()));
     }
 
     TagRepository::delete(&pool, id).await?;
@@ -192,13 +188,13 @@ pub async fn bulk_delete_tags(
 
     // Check for system tags before deleting
     for id in &payload.ids {
-        if let Ok(Some(tag)) = TagRepository::find_by_id(&pool, *id).await {
-            if tag.is_system {
-                return Err(ApiError::Forbidden(format!(
-                    "Cannot delete system tag: {}",
-                    tag.name
-                )));
-            }
+        if let Ok(Some(tag)) = TagRepository::find_by_id(&pool, *id).await
+            && tag.is_system
+        {
+            return Err(ApiError::Forbidden(format!(
+                "Cannot delete system tag: {}",
+                tag.name
+            )));
         }
     }
 

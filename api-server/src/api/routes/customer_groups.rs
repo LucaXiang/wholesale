@@ -3,15 +3,15 @@ use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::{
     CustomerGroupCreateArgs, CustomerGroupRepository, CustomerGroupUpdateArgs,
 };
+use crate::dto::Claims;
 use crate::dto::pricing::{
     BulkCreateCustomerGroupRequest, CreateCustomerGroupRequest, CustomerGroupResponse,
     DeleteCustomerGroupsRequest, UpdateCustomerGroupRequest,
 };
-use crate::dto::Claims;
 use axum::{
+    Extension, Json,
     extract::{Path, State},
     http::StatusCode,
-    Extension, Json,
 };
 use sqlx::PgPool;
 
@@ -135,12 +135,12 @@ pub async fn update_customer_group(
     }
 
     // Prevent setting parent_group_id to self
-    if let Some(Some(parent_id)) = req.parent_group_id {
-        if parent_id == id {
-            return Err(ApiError::ValidationError(
-                "Cannot set parent group to self".to_string(),
-            ));
-        }
+    if let Some(Some(parent_id)) = req.parent_group_id
+        && parent_id == id
+    {
+        return Err(ApiError::ValidationError(
+            "Cannot set parent group to self".to_string(),
+        ));
     }
 
     let args = CustomerGroupUpdateArgs {

@@ -1,19 +1,26 @@
 <script lang="ts">
-	import * as Dialog from "$lib/components/ui/dialog";
-	import { Button } from "$lib/components/ui/button";
+	import * as Dialog from "#lib/components/ui/dialog/index.ts";
+	import { Button } from "#lib/components/ui/button/index.ts";
 	import { GripVertical } from "@lucide/svelte";
-	import { cn } from "$lib/utils";
+	import { cn } from "#lib/utils.ts";
 
 	let {
 		open = $bindable(false),
 		columns = [],
 		value = $bindable([]), // The ordered keys
-		onConfirm
+		onConfirm,
+	}: {
+		open: boolean;
+		columns: { key: string; title: string; sticky?: string }[];
+		value: string[];
+		onConfirm: (value: string[]) => void;
 	} = $props();
 
 	// Filter out sticky/fixed columns as they shouldn't be reordered
-	let reorderableCols = $derived(columns.filter((c: any) => !c.sticky && c.key !== 'select' && c.key !== 'actions' && c.title));
-	
+	let reorderableCols = $derived(
+		columns.filter((c) => !c.sticky && c.key !== "select" && c.key !== "actions" && c.title),
+	);
+
 	// Internal state for dragging
 	let orderedKeys = $state<string[]>([]);
 	let draggingIndex = $state<number | null>(null);
@@ -21,7 +28,7 @@
 	// Initialize orderedKeys when dialog opens
 	$effect(() => {
 		if (open) {
-			const currentKeys = reorderableCols.map((c: any) => c.key);
+			const currentKeys = reorderableCols.map((c) => c.key);
 			if (value && value.length > 0) {
 				// Sort currentKeys based on value index
 				orderedKeys = [...currentKeys].sort((a, b) => {
@@ -41,23 +48,23 @@
 	function handleDragStart(e: DragEvent, index: number) {
 		draggingIndex = index;
 		if (e.dataTransfer) {
-			e.dataTransfer.effectAllowed = 'move';
-			e.dataTransfer.setData('text/plain', index.toString());
+			e.dataTransfer.effectAllowed = "move";
+			e.dataTransfer.setData("text/plain", index.toString());
 		}
 	}
 
 	function handleDragOver(e: DragEvent, index: number) {
 		e.preventDefault();
 		if (draggingIndex === null || draggingIndex === index) return;
-		
+
 		const newOrder = [...orderedKeys];
 		const draggedItem = newOrder[draggingIndex];
-		
+
 		// Remove from old index
 		newOrder.splice(draggingIndex, 1);
 		// Insert at new index
 		newOrder.splice(index, 0, draggedItem);
-		
+
 		orderedKeys = newOrder;
 		draggingIndex = index;
 	}
@@ -74,7 +81,7 @@
 	}
 
 	function getColumnTitle(key: string) {
-		return columns.find((c: any) => c.key === key)?.title || key;
+		return columns.find((c) => c.key === key)?.title || key;
 	}
 </script>
 
@@ -82,21 +89,17 @@
 	<Dialog.Content class="sm:max-w-106.25">
 		<Dialog.Header>
 			<Dialog.Title>调整列顺序</Dialog.Title>
-			<Dialog.Description>
-				拖拽列表项以调整表格列的显示顺序。
-			</Dialog.Description>
+			<Dialog.Description>拖拽列表项以调整表格列的显示顺序。</Dialog.Description>
 		</Dialog.Header>
-		<div class="py-4 max-h-[60vh] overflow-y-auto space-y-2">
+		<div class="max-h-[60vh] space-y-2 overflow-y-auto py-4">
 			{#if orderedKeys.length === 0}
-				<div class="text-center text-muted-foreground py-8">
-					没有可调整的列
-				</div>
+				<div class="text-muted-foreground py-8 text-center">没有可调整的列</div>
 			{:else}
 				{#each orderedKeys as key, index (key)}
 					<div
 						class={cn(
-							"flex items-center gap-3 p-3 bg-muted/30 border rounded-md cursor-move select-none transition-all hover:bg-muted/60",
-							draggingIndex === index && "opacity-50 border-dashed border-primary/50 bg-muted"
+							"bg-muted/30 hover:bg-muted/60 flex cursor-move items-center gap-3 rounded-md border p-3 transition-all select-none",
+							draggingIndex === index && "border-primary/50 bg-muted border-dashed opacity-50",
 						)}
 						draggable="true"
 						role="listitem"
@@ -104,14 +107,14 @@
 						ondragover={(e) => handleDragOver(e, index)}
 						ondrop={handleDrop}
 					>
-						<GripVertical class="h-5 w-5 text-muted-foreground shrink-0" />
+						<GripVertical class="text-muted-foreground h-5 w-5 shrink-0" />
 						<span class="text-sm font-medium">{getColumnTitle(key)}</span>
 					</div>
 				{/each}
 			{/if}
 		</div>
 		<Dialog.Footer>
-			<Button variant="outline" onclick={() => open = false}>取消</Button>
+			<Button variant="outline" onclick={() => (open = false)}>取消</Button>
 			<Button onclick={handleSave}>保存</Button>
 		</Dialog.Footer>
 	</Dialog.Content>

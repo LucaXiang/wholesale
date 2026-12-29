@@ -1,0 +1,274 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE pricing_rules\n            SET\n                name = COALESCE($1, name),\n                description = COALESCE($2, description),\n                target_type = COALESCE($3::target_type_enum, target_type),\n                target_id = COALESCE($4, target_id),\n                scope = COALESCE($5::scope_enum, scope),\n                scope_id = CASE WHEN $6::boolean THEN $7 ELSE scope_id END,\n                modifier_type = COALESCE($8::modifier_type_enum, modifier_type),\n                modifier_value = COALESCE($9, modifier_value),\n                valid_from = CASE WHEN $10::boolean THEN $11 ELSE valid_from END,\n                valid_until = CASE WHEN $12::boolean THEN $13 ELSE valid_until END,\n                is_active = COALESCE($14, is_active)\n            WHERE id = $15\n            RETURNING\n                id,\n                name,\n                description,\n                target_type as \"target_type: TargetType\",\n                target_id,\n                scope as \"scope: Scope\",\n                scope_id,\n                modifier_type as \"modifier_type: ModifierType\",\n                modifier_value,\n                valid_from,\n                valid_until,\n                priority,\n                is_active,\n                created_at,\n                updated_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target_type: TargetType",
+        "type_info": {
+          "Custom": {
+            "name": "target_type_enum",
+            "kind": {
+              "Enum": [
+                "GROUP",
+                "CUSTOMER"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "target_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "target_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "scope: Scope",
+        "type_info": {
+          "Custom": {
+            "name": "scope_enum",
+            "kind": {
+              "Enum": [
+                "GLOBAL",
+                "CATEGORY",
+                "TAG",
+                "PRODUCT"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "scope_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "scope_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "modifier_type: ModifierType",
+        "type_info": {
+          "Custom": {
+            "name": "modifier_type_enum",
+            "kind": {
+              "Enum": [
+                "PERCENTAGE",
+                "FIXED_AMOUNT"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "modifier_type"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "modifier_value",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "modifier_value"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "valid_from",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "valid_from"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "valid_until",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "valid_until"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "priority",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "priority"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "is_active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pricing_rules",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Text",
+        {
+          "Custom": {
+            "name": "target_type_enum",
+            "kind": {
+              "Enum": [
+                "GROUP",
+                "CUSTOMER"
+              ]
+            }
+          }
+        },
+        "Int8",
+        {
+          "Custom": {
+            "name": "scope_enum",
+            "kind": {
+              "Enum": [
+                "GLOBAL",
+                "CATEGORY",
+                "TAG",
+                "PRODUCT"
+              ]
+            }
+          }
+        },
+        "Bool",
+        "Int8",
+        {
+          "Custom": {
+            "name": "modifier_type_enum",
+            "kind": {
+              "Enum": [
+                "PERCENTAGE",
+                "FIXED_AMOUNT"
+              ]
+            }
+          }
+        },
+        "Numeric",
+        "Bool",
+        "Timestamptz",
+        "Bool",
+        "Timestamptz",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "643023cad136082e7659856a81222e8cf4b0d1b3e0420a8f67745c3778bfd435"
+}

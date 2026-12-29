@@ -32,7 +32,7 @@ class Logger {
 	}
 
 	setLevel(level: string | LogLevel) {
-		if (typeof level === 'string') {
+		if (typeof level === "string") {
 			const upperLevel = level.toUpperCase();
 			this.level = LogLevel[upperLevel as keyof typeof LogLevel] ?? LogLevel.INFO;
 		} else {
@@ -65,16 +65,16 @@ class Logger {
 		const consoleMessage = `[${entry.timestamp}] ${entry.level}: ${message}`;
 		switch (level) {
 			case LogLevel.DEBUG:
-				console.debug(consoleMessage, context || '');
+				console.debug(consoleMessage, context || "");
 				break;
 			case LogLevel.INFO:
-				console.info(consoleMessage, context || '');
+				console.info(consoleMessage, context || "");
 				break;
 			case LogLevel.WARN:
-				console.warn(consoleMessage, context || '');
+				console.warn(consoleMessage, context || "");
 				break;
 			case LogLevel.ERROR:
-				console.error(consoleMessage, context || '', error || '');
+				console.error(consoleMessage, context || "", error || "");
 				break;
 		}
 	}
@@ -121,6 +121,6 @@ class Logger {
 export const logger = new Logger();
 
 // Also export to window for debugging in browser console
-if (typeof window !== 'undefined') {
-	(window as any).__logger = logger;
+if (typeof window !== "undefined") {
+	Object.assign(window, { __logger: logger });
 }

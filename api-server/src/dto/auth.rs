@@ -26,6 +26,7 @@ pub struct LoginResponse {
 /// JWT Claims
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
+    pub jti: uuid::Uuid,
     pub sub: i64, // user_id
     pub username: String,
     pub permissions: Vec<String>,
@@ -41,33 +42,16 @@ impl Claims {
     /// 2. Exact match: If user has exact permission (e.g., `products:read`), returns true
     /// 3. Resource wildcard (`resource:*`): If required is `products:read` and user has `products:*`, returns true
     pub fn has_permission(&self, required: &str) -> bool {
-        // 1. Superuser check
-        if self.permissions.contains(&"*".to_string()) {
-            return true;
-        }
-
-        // 2. Exact match
-        if self.permissions.contains(&required.to_string()) {
-            return true;
-        }
-
-        // 3. Resource wildcard check
-        // If required is "products:read" or just "products", check if user has "products:*"
-        if let Some(colon_pos) = required.find(':') {
-            // Required format: "resource:action" -> check for "resource:*"
-            let resource = &required[..colon_pos];
-            let resource_wildcard = format!("{}:*", resource);
-            if self.permissions.contains(&resource_wildcard) {
-                return true;
-            }
-        } else {
-            // Required format: "resource" -> check for "resource:*"
-            let resource_wildcard = format!("{}:*", required);
-            if self.permissions.contains(&resource_wildcard) {
-                return true;
-            }
-        }
-
-        false
+        permits(&self.permissions, required)
     }
+}
+
+pub fn permits(grants: &[String], required: &str) -> bool {
+    grants.iter().any(|grant| {
+        grant == "*"
+            || grant == required
+            || required
+                .split_once(':')
+                .is_some_and(|(resource, _)| grant.strip_suffix(":*") == Some(resource))
+    })
 }

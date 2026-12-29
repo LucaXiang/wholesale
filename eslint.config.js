@@ -6,7 +6,15 @@ import tseslint from "typescript-eslint";
 
 export default [
 	{
-		ignores: ["dist/**", ".routify/**", "node_modules/**", "src-tauri/**"],
+		ignores: [
+			"build/**",
+			".svelte-kit/**",
+			"target/**",
+			"dist/**",
+			".routify/**",
+			"node_modules/**",
+			"src-tauri/**",
+		],
 	},
 	js.configs.recommended,
 	{

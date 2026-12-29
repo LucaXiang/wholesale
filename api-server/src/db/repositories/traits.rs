@@ -32,41 +32,39 @@ pub trait SearchableRepository {
             table
         ));
 
-        if let Some(s) = search {
-            if !s.is_empty() {
-                let key = search_key.unwrap_or_else(|| "all".to_string());
+        if let Some(s) = search
+            && !s.is_empty()
+        {
+            let key = search_key.unwrap_or_else(|| "all".to_string());
 
-                if key == "all" {
-                    // Multi-column search
-                    Self::apply_multi_column_search(&mut query_builder, &s, columns);
-                    Self::apply_multi_column_search(&mut count_builder, &s, columns);
-                } else {
-                    // Single column search
-                    Self::apply_single_column_search(&mut query_builder, &s, &key, columns);
-                    Self::apply_single_column_search(&mut count_builder, &s, &key, columns);
-                }
+            if key == "all" {
+                // Multi-column search
+                Self::apply_multi_column_search(&mut query_builder, &s, columns);
+                Self::apply_multi_column_search(&mut count_builder, &s, columns);
+            } else {
+                // Single column search
+                Self::apply_single_column_search(&mut query_builder, &s, &key, columns);
+                Self::apply_single_column_search(&mut count_builder, &s, &key, columns);
             }
         }
 
         // Get total count
         let total: i64 = count_builder.build_query_scalar().fetch_one(pool).await?;
 
-        // Add ordering
-        if let Some(sort_by) = sort_by {
-            // Basic SQL injection protection: only allow alphanumeric and underscore
-            if sort_by.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                query_builder.push(format!(" ORDER BY {} ", sort_by));
-                if sort_order.unwrap_or(1) == 1 {
-                    query_builder.push(" ASC");
-                } else {
-                    query_builder.push(" DESC");
-                }
-            } else {
-                query_builder.push(" ORDER BY created_at DESC");
-            }
+        let field = sort_by.as_deref().filter(|field| {
+            columns.contains(field) || matches!(*field, "id" | "created_at" | "updated_at")
+        });
+        let direction = if field.is_some() && sort_order == Some(1) {
+            "ASC"
         } else {
-            query_builder.push(" ORDER BY created_at DESC");
-        }
+            "DESC"
+        };
+        query_builder
+            .push(" ORDER BY ")
+            .push(field.unwrap_or("created_at"))
+            .push(" ")
+            .push(direction)
+            .push(", id DESC");
 
         if page > 0 && page_size > 0 {
             let offset = (page - 1) * page_size;
@@ -112,8 +110,8 @@ pub trait SearchableRepository {
         allowed_columns: &[&str],
     ) {
         // Use first column as fallback if key is invalid
-        let col = if allowed_columns.contains(&key) {
-            key
+        let col = if let Some(col) = allowed_columns.iter().find(|&&col| col == key) {
+            *col
         } else {
             allowed_columns[0]
         };

@@ -1,18 +1,18 @@
 <script lang="ts">
-	import type { CustomerGroup } from '$lib/api/client';
+	import type { CustomerGroup } from "#lib/api/client.ts";
 
-	let { row } = $props<{ row: CustomerGroup }>();
+	let { row }: { row: CustomerGroup } = $props();
 </script>
 
 <div class="flex items-center gap-2">
 	{#if row.color}
 		<div
-			class="h-6 w-6 rounded border border-border"
+			class="border-border h-6 w-6 rounded border"
 			style="background-color: {row.color}"
 			title={row.color}
 		></div>
-		<span class="font-mono text-sm text-muted-foreground">{row.color}</span>
+		<span class="text-muted-foreground font-mono text-sm">{row.color}</span>
 	{:else}
-		<span class="text-sm text-muted-foreground">-</span>
+		<span class="text-muted-foreground text-sm">-</span>
 	{/if}
 </div>

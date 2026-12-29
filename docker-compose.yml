@@ -1,22 +1,19 @@
-version: '3.8'
-
 services:
   postgres:
-    image: postgres:16-alpine
-    container_name: crab_wholesale_db
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: crab_user
-      POSTGRES_PASSWORD: crab_password
-      POSTGRES_DB: crab_wholesale
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set a local POSTGRES_PASSWORD before starting Compose}"
+      POSTGRES_DB: crab_retail
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - retail_pg19:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U crab_user"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U crab_user -d crab_retail"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
 volumes:
-  postgres_data:
+  retail_pg19:

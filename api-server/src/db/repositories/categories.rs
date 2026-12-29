@@ -99,13 +99,11 @@ impl CategoryRepository {
         pool: &PgPool,
         categories: Vec<CategoryCreateArgs<'_>>,
     ) -> Result<Vec<Category>, sqlx::Error> {
-        let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO categories (name, description) "
-        );
+        let mut query_builder: QueryBuilder<sqlx::Postgres> =
+            QueryBuilder::new("INSERT INTO categories (name, description) ");
 
         query_builder.push_values(categories, |mut b, category| {
-            b.push_bind(category.name)
-                .push_bind(category.description);
+            b.push_bind(category.name).push_bind(category.description);
         });
 
         query_builder.push(" RETURNING *");

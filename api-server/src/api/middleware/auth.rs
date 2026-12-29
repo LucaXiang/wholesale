@@ -1,12 +1,12 @@
-use crate::api::error::ApiError;
 use crate::api::AppState;
+use crate::api::error::ApiError;
 use crate::dto::Claims;
 use axum::{
+    Extension,
     extract::{Request, State},
     http::header::AUTHORIZATION,
     middleware::Next,
     response::Response,
-    Extension,
 };
 
 /// Extract and validate JWT from Authorization header
@@ -15,7 +15,6 @@ pub async fn auth_middleware(
     mut req: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
-    let auth_service = &app_state.auth_service;
     let auth_header = req
         .headers()
         .get(AUTHORIZATION)
@@ -25,8 +24,7 @@ pub async fn auth_middleware(
         .and_then(|h| h.strip_prefix("Bearer "))
         .ok_or(ApiError::Unauthorized)?;
 
-    let claims = auth_service.validate_token(token)?;
-
+    let claims = authenticate(&app_state, token).await?;
     // Insert claims into request extensions for use in handlers
     req.extensions_mut().insert(claims);
 
@@ -49,7 +47,7 @@ pub async fn require_admin(
 /// Helper function to check permission in handlers
 ///
 /// # Example
-/// ```rust
+/// ```ignore
 /// pub async fn list_categories(
 ///     Extension(claims): Extension<Claims>,
 ///     State(pool): State<PgPool>,
@@ -75,4 +73,18 @@ pub fn extract_claims(req: &Request) -> Result<Claims, ApiError> {
         .get::<Claims>()
         .cloned()
         .ok_or(ApiError::Unauthorized)
+}
+
+pub async fn authenticate(app_state: &AppState, token: &str) -> Result<Claims, ApiError> {
+    let auth_service = &app_state.auth_service;
+    let claims = auth_service.validate_token(token)?;
+
+    sqlx::query("SELECT 1 FROM sessions WHERE id=$1 AND user_id=$2 AND expires_at > now()")
+        .bind(claims.jti)
+        .bind(claims.sub)
+        .fetch_optional(&app_state.pool)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
+
+    Ok(claims)
 }

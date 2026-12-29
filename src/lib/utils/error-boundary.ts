@@ -2,8 +2,8 @@
  * Error boundary utilities for global error handling
  */
 
-import { logger } from './logger';
-import { messageBox } from './message-box';
+import { logger } from "./logger";
+import { messageBox } from "./message-box";
 
 interface ErrorInfo {
 	message: string;
@@ -22,9 +22,9 @@ class ErrorBoundary {
 	 */
 	init() {
 		// Handle uncaught errors
-		window.addEventListener('error', (event) => {
+		window.addEventListener("error", (event) => {
 			this.handleError(event.error || new Error(event.message), {
-				source: 'window.error',
+				source: "window.error",
 				filename: event.filename,
 				lineno: event.lineno,
 				colno: event.colno,
@@ -33,24 +33,24 @@ class ErrorBoundary {
 		});
 
 		// Handle unhandled promise rejections
-		window.addEventListener('unhandledrejection', (event) => {
+		window.addEventListener("unhandledrejection", (event) => {
 			this.handleError(
 				event.reason instanceof Error ? event.reason : new Error(String(event.reason)),
 				{
-					source: 'unhandledrejection',
-				}
+					source: "unhandledrejection",
+				},
 			);
 			event.preventDefault();
 		});
 
-		logger.info('Error boundary initialized');
+		logger.info("Error boundary initialized");
 	}
 
 	/**
 	 * Handle an error with deduplication
 	 */
 	handleError(error: Error, context?: Record<string, unknown>) {
-		const errorKey = `${error.message}:${error.stack?.split('\n')[0]}`;
+		const errorKey = `${error.message}:${error.stack?.split("\n")[0]}`;
 
 		// Check if we've seen this error recently
 		const lastSeen = this.errorCache.get(errorKey);
@@ -92,19 +92,19 @@ class ErrorBoundary {
 	 * Show user-friendly error message
 	 */
 	private showUserError(error: Error, _errorInfo: ErrorInfo) {
-		let userMessage = '发生了一个错误';
+		let userMessage = "发生了一个错误";
 
 		// Customize message based on error type
-		if (error.message.includes('fetch')) {
-			userMessage = '网络请求失败，请检查您的网络连接';
-		} else if (error.message.includes('timeout')) {
-			userMessage = '请求超时，请稍后重试';
-		} else if (error.message.includes('authentication') || error.message.includes('401')) {
-			userMessage = '登录已过期，请重新登录';
-		} else if (error.message.includes('permission') || error.message.includes('403')) {
-			userMessage = '您没有权限执行此操作';
-		} else if (error.message.includes('not found') || error.message.includes('404')) {
-			userMessage = '请求的资源不存在';
+		if (error.message.includes("fetch")) {
+			userMessage = "网络请求失败，请检查您的网络连接";
+		} else if (error.message.includes("timeout")) {
+			userMessage = "请求超时，请稍后重试";
+		} else if (error.message.includes("authentication") || error.message.includes("401")) {
+			userMessage = "登录已过期，请重新登录";
+		} else if (error.message.includes("permission") || error.message.includes("403")) {
+			userMessage = "您没有权限执行此操作";
+		} else if (error.message.includes("not found") || error.message.includes("404")) {
+			userMessage = "请求的资源不存在";
 		}
 
 		// Show toast notification
@@ -133,15 +133,15 @@ class ErrorBoundary {
 	/**
 	 * Create an error boundary wrapper for async functions
 	 */
-	wrap<T extends (...args: any[]) => Promise<any>>(fn: T, context?: Record<string, unknown>): T {
-		return (async (...args: any[]) => {
+	wrap<A extends unknown[], R>(fn: (...args: A) => Promise<R>, context?: Record<string, unknown>) {
+		return async (...args: A) => {
 			try {
 				return await fn(...args);
 			} catch (error) {
 				this.handleError(error instanceof Error ? error : new Error(String(error)), context);
 				throw error;
 			}
-		}) as T;
+		};
 	}
 }
 
@@ -149,6 +149,6 @@ class ErrorBoundary {
 export const errorBoundary = new ErrorBoundary();
 
 // Export to window for debugging
-if (typeof window !== 'undefined') {
-	(window as any).__errorBoundary = errorBoundary;
+if (typeof window !== "undefined") {
+	Object.assign(window, { __errorBoundary: errorBoundary });
 }

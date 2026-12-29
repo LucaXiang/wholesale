@@ -1,12 +1,12 @@
 [package]
-name = "crab-wholsale"
+name = "crab-retail"
 version.workspace = true
-description = "wholsale manager"
+description = "Retail point of sale"
 authors.workspace = true
 edition.workspace = true
 
 [lib]
-name = "crab_wholsale_lib"
+name = "crab_retail_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -17,7 +17,8 @@ tauri-build = { version = "2", features = [] }
 api-server = { path = "../api-server" }
 
 # Tauri
-tauri = { version = "2", features = ["devtools"] }
+tauri = { version = "2", features = [] }
+dotenvy = "0.15"
 tauri-plugin-opener = "2"
 
 # Async runtime
@@ -30,3 +31,10 @@ serde_json.workspace = true
 # Logging
 tracing.workspace = true
 
+ab_glyph = "0.2"
+chrono = "0.4"
+rust_decimal = "1"
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing"] }

@@ -32,87 +32,16 @@ pub enum PricingError {
 pub struct PricingEngine;
 
 impl PricingEngine {
-    /// Calculate price (FAST - for shopping cart, order creation)
-    ///
-    /// Returns only the final price and applied rule.
-    /// Does NOT collect all matching rules - optimized for performance.
-    ///
-    /// # Performance
-    /// - Minimal memory allocation
-    /// - Only calculates winning rule
-    /// - Typical response time: < 5ms
-    ///
-    /// # Use cases
-    /// - Shopping cart price calculation
-    /// - Order creation
-    /// - Bulk pricing operations
     pub async fn calculate_price(
         pool: &PgPool,
         product_unit_id: i64,
         quantity: i32,
         customer_id: Option<i64>,
     ) -> Result<PriceCalculationResult, PricingError> {
-        // Validate quantity
-        if quantity <= 0 {
-            return Err(PricingError::InvalidQuantity(quantity));
-        }
-
-        // 1. Fetch product unit with product info
-        let (product_unit, product) = Self::fetch_product_unit_with_product(pool, product_unit_id).await?;
-
-        // 2. Calculate base price
-        let base_price = product.price * product_unit.conversion_factor * product_unit.price_multiplier;
-
-        // 3. Check for tier pricing
-        let tier_price = TierPriceRepository::find_applicable_tier(pool, product_unit_id, quantity).await?;
-        let effective_base_price = tier_price.as_ref().map(|t| t.price).unwrap_or(base_price);
-
-        // 4. Find winning pricing rule (only take first result)
-        let applied_rule = if let Some(cid) = customer_id {
-            let customer = Self::fetch_customer(pool, cid).await?;
-            let tag_ids = Self::fetch_product_unit_tags(pool, product_unit_id).await?;
-
-            let rules = PricingRuleRepository::find_applicable_rules(
-                pool,
-                Some(cid),
-                customer.customer_group_id,
-                product.id,
-                product.category_id,
-                &tag_ids,
-            )
-            .await?;
-
-            // Only process first (winning) rule
-            rules.first().map(|r| PricingRuleInfo {
-                id: r.id,
-                name: r.name.clone(),
-                priority: r.priority,
-                modifier_type: r.modifier_type,
-                modifier_value: r.modifier_value,
-            })
-        } else {
-            None
-        };
-
-        // 5. Apply winning rule if exists
-        let final_price = if let Some(ref rule_data) = applied_rule {
-            // Find the full rule to apply modifier
-            let rules = PricingRuleRepository::find_by_id(pool, rule_data.id).await?;
-            if let Some(rule) = rules {
-                rule.apply_modifier(effective_base_price)
-            } else {
-                effective_base_price
-            }
-        } else {
-            effective_base_price
-        };
-
-        Ok(PriceCalculationResult {
-            final_price: final_price.round_dp(2),
-            base_price,
-            tier_price: tier_price.map(|t| t.price),
-            applied_rule,
-        })
+        Self::calculate_cart_prices(pool, vec![(product_unit_id, quantity)], customer_id)
+            .await?
+            .pop()
+            .ok_or(PricingError::ProductUnitNotFound(product_unit_id))
     }
 
     /// Calculate price with FULL DETAILS (SLOW - for debugging/management)
@@ -126,7 +55,6 @@ impl PricingEngine {
     /// # Performance
     /// - Collects all matching rules (could be 100+)
     /// - Builds detailed calculation steps
-    /// - Typical response time: 10-20ms (slower than standard version)
     ///
     /// # Use cases
     /// - Price management UI
@@ -146,19 +74,28 @@ impl PricingEngine {
         let mut calculation_steps = Vec::new();
 
         // 1. Fetch product unit with product info
-        let (product_unit, product) = Self::fetch_product_unit_with_product(pool, product_unit_id).await?;
+        let (product_unit, product) =
+            Self::fetch_product_unit_with_product(pool, product_unit_id).await?;
 
         // 2. Calculate base price
-        let base_price = product.price * product_unit.conversion_factor * product_unit.price_multiplier;
+        let base_price =
+            product.price * product_unit.conversion_factor * product_unit.price_multiplier;
         calculation_steps.push(format!(
             "基础价格: {} × {} × {} = {}",
-            product.price, product_unit.conversion_factor, product_unit.price_multiplier, base_price
+            product.price,
+            product_unit.conversion_factor,
+            product_unit.price_multiplier,
+            base_price
         ));
 
         // 3. Check for tier pricing
-        let tier_price = TierPriceRepository::find_applicable_tier(pool, product_unit_id, quantity).await?;
+        let tier_price =
+            TierPriceRepository::find_applicable_tier(pool, product_unit_id, quantity).await?;
         let effective_base_price = if let Some(ref tier) = tier_price {
-            calculation_steps.push(format!("阶梯价格: {}+ 件 → {}", tier.min_quantity, tier.price));
+            calculation_steps.push(format!(
+                "阶梯价格: {}+ 件 → {}",
+                tier.min_quantity, tier.price
+            ));
             tier.price
         } else {
             calculation_steps.push("无适用的阶梯价格".to_string());
@@ -170,7 +107,10 @@ impl PricingEngine {
             let customer = Self::fetch_customer(pool, cid).await?;
             let tag_ids = Self::fetch_product_unit_tags(pool, product_unit_id).await?;
 
-            calculation_steps.push(format!("客户: {} (分组: {:?})", cid, customer.customer_group_id));
+            calculation_steps.push(format!(
+                "客户: {} (分组: {:?})",
+                cid, customer.customer_group_id
+            ));
 
             PricingRuleRepository::find_applicable_rules(
                 pool,
@@ -203,15 +143,27 @@ impl PricingEngine {
                             None
                         };
 
-                        let status = if is_winning { "✓ 已应用" } else { "✗ 未应用" };
+                        let status = if is_winning {
+                            "✓ 已应用"
+                        } else {
+                            "✗ 未应用"
+                        };
                         let modifier_type_cn = match r.modifier_type {
                             ModifierType::Percentage => "百分比",
                             ModifierType::FixedAmount => "固定金额",
                         };
                         calculation_steps.push(format!(
                             "  {} [优先级{}] {} - {} {}{}",
-                            status, r.priority, r.name, modifier_type_cn, r.modifier_value,
-                            if r.modifier_type == ModifierType::Percentage { "%" } else { "元" }
+                            status,
+                            r.priority,
+                            r.name,
+                            modifier_type_cn,
+                            r.modifier_value,
+                            if r.modifier_type == ModifierType::Percentage {
+                                "%"
+                            } else {
+                                " €"
+                            }
                         ));
 
                         DetailedPricingRuleInfo {
@@ -258,18 +210,74 @@ impl PricingEngine {
         })
     }
 
-    /// Batch calculate prices (uses fast version)
-    pub async fn calculate_cart_prices(
-        pool: &PgPool,
+    /// One snapshot for the whole cart. Ordinality preserves duplicate lines and input order.
+    pub async fn calculate_cart_prices<'a>(
+        db: impl sqlx::PgExecutor<'a>,
         items: Vec<(i64, i32)>,
         customer_id: Option<i64>,
     ) -> Result<Vec<PriceCalculationResult>, PricingError> {
-        let mut results = Vec::with_capacity(items.len());
-        for (product_unit_id, quantity) in items {
-            let result = Self::calculate_price(pool, product_unit_id, quantity, customer_id).await?;
-            results.push(result);
+        if let Some((_, qty)) = items.iter().find(|(_, qty)| *qty <= 0) {
+            return Err(PricingError::InvalidQuantity(*qty));
         }
-        Ok(results)
+        let (ids, quantities): (Vec<_>, Vec<_>) = items.into_iter().unzip();
+        let rows=sqlx::query!(r#"
+            SELECT item.unit_id AS "unit_id!", c.id AS "customer_id?",
+                p.price*u.conversion_factor*u.price_multiplier AS "base?",
+                get_tier_price(u.id,item.qty) AS "tier?",
+                r.id AS "rule_id?", r.name AS "name?", r.priority AS "priority?",
+                r.modifier_type AS "kind?: ModifierType",r.modifier_value AS "value?"
+            FROM unnest($1::bigint[],$2::integer[]) WITH ORDINALITY AS item(unit_id,qty,position)
+            LEFT JOIN product_units u ON u.id=item.unit_id AND u.is_active AND u.is_salable
+            LEFT JOIN products p ON p.id=u.product_id AND p.is_active
+            LEFT JOIN customers c ON c.id=$3 AND c.is_active
+            LEFT JOIN LATERAL (
+                SELECT * FROM get_applicable_pricing_rules(c.id,c.customer_group_id,p.id,p.category_id,
+                    ARRAY(SELECT t.id FROM product_unit_tags ut JOIN tags t ON t.id=ut.tag_id
+                        WHERE ut.product_unit_id=u.id AND t.is_active))
+                WHERE c.id IS NOT NULL
+                ORDER BY priority DESC, created_at DESC, id DESC LIMIT 1
+            ) r ON true
+            ORDER BY item.position
+        "#,&ids,&quantities,customer_id).fetch_all(db).await?;
+        rows.into_iter()
+            .map(|row| {
+                if let Some(id) = customer_id
+                    && row.customer_id.is_none()
+                {
+                    return Err(PricingError::CustomerNotFound(id));
+                }
+                let base_price = row
+                    .base
+                    .ok_or(PricingError::ProductUnitNotFound(row.unit_id))?;
+                let applied_rule = match (row.rule_id, row.name, row.priority, row.kind, row.value)
+                {
+                    (
+                        Some(id),
+                        Some(name),
+                        Some(priority),
+                        Some(modifier_type),
+                        Some(modifier_value),
+                    ) => Some(PricingRuleInfo {
+                        id,
+                        name,
+                        priority,
+                        modifier_type,
+                        modifier_value,
+                    }),
+                    _ => None,
+                };
+                let effective = row.tier.unwrap_or(base_price);
+                let final_price = applied_rule.as_ref().map_or(effective, |rule| {
+                    rule.modifier_type.apply(effective, rule.modifier_value)
+                });
+                Ok(PriceCalculationResult {
+                    base_price,
+                    applied_rule,
+                    tier_price: row.tier,
+                    final_price: final_price.round_dp(2),
+                })
+            })
+            .collect()
     }
 
     /// Calculate price and return only the final price (simplest version)
@@ -291,10 +299,12 @@ impl PricingEngine {
     ) -> Result<(ProductUnit, Product), PricingError> {
         let product_unit = ProductUnitRepository::find_by_id(pool, product_unit_id)
             .await?
+            .filter(|u| u.is_active && u.is_salable)
             .ok_or(PricingError::ProductUnitNotFound(product_unit_id))?;
 
         let product = ProductRepository::find_by_id(pool, product_unit.product_id)
             .await?
+            .filter(|p| p.is_active)
             .ok_or(PricingError::ProductNotFound(product_unit.product_id))?;
 
         Ok((product_unit, product))
@@ -303,11 +313,16 @@ impl PricingEngine {
     async fn fetch_customer(pool: &PgPool, customer_id: i64) -> Result<Customer, PricingError> {
         CustomerRepository::find_by_id(pool, customer_id)
             .await?
+            .filter(|c| c.is_active)
             .ok_or(PricingError::CustomerNotFound(customer_id))
     }
 
-    async fn fetch_product_unit_tags(pool: &PgPool, product_unit_id: i64) -> Result<Vec<i64>, PricingError> {
-        let tags = ProductUnitTagRepository::find_tags_by_product_unit(pool, product_unit_id).await?;
+    async fn fetch_product_unit_tags(
+        pool: &PgPool,
+        product_unit_id: i64,
+    ) -> Result<Vec<i64>, PricingError> {
+        let tags =
+            ProductUnitTagRepository::find_tags_by_product_unit(pool, product_unit_id).await?;
         Ok(tags.into_iter().map(|t| t.id).collect())
     }
 }
@@ -316,8 +331,13 @@ impl PricingEngine {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_invalid_quantity() {
-        assert!(true);
+    #[tokio::test]
+    async fn invalid_quantities_are_rejected_before_fetching_prices() {
+        let pool = PgPool::connect_lazy("postgres://localhost/unused").unwrap();
+        for quantity in [-1, 0] {
+            assert!(
+                matches!(PricingEngine::calculate_price(&pool, 1, quantity, None).await, Err(PricingError::InvalidQuantity(n)) if n == quantity)
+            );
+        }
     }
 }

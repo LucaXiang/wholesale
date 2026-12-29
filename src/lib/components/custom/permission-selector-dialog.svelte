@@ -1,271 +1,148 @@
 <script lang="ts">
-    import * as Dialog from "$lib/components/ui/dialog";
-    import { Button } from "$lib/components/ui/button";
-    import { Checkbox } from "$lib/components/ui/checkbox";
-    import { Label } from "$lib/components/ui/label";
-    import { cn } from "$lib/utils";
-    import { 
-        Settings2, 
-        LayoutDashboard, 
-        Package, 
-        ShoppingCart, 
-        Users, 
-        Settings, 
-        Tag, 
-        Truck, 
-        FolderTree, 
-        UserCog,
-        Shield
-    } from "@lucide/svelte";
+	import * as Dialog from "#lib/components/ui/dialog/index.ts";
+	import { Button, buttonVariants } from "#lib/components/ui/button/index.ts";
+	import { Checkbox } from "#lib/components/ui/checkbox/index.ts";
+	import { Shield, Settings2 } from "@lucide/svelte";
+	import { appNavItems, dependencies, hasPermission } from "#lib/navigation/app-nav.ts";
 
-    let { 
-        value = $bindable([]),
-        readonly = false,
-        triggerText = "管理权限"
-    } = $props<{
-        value: string[];
-        readonly?: boolean;
-        triggerText?: string;
-    }>();
-
-    let open = $state(false);
-    let localValue = $state<string[]>([]);
-
-    const RESOURCES = [
-        { key: "users", label: "用户管理", icon: UserCog },
-        { key: "products", label: "商品管理", icon: Tag },
-        { key: "categories", label: "分类管理", icon: FolderTree },
-        { key: "inventory", label: "库存管理", icon: Package },
-        { key: "suppliers", label: "供应商管理", icon: Truck },
-        { key: "orders", label: "订单处理", icon: ShoppingCart },
-        { key: "customers", label: "客户列表", icon: Users },
-    ];
-
-    const ACTIONS = [
-        { key: "read", label: "查看" },
-        { key: "create", label: "创建" },
-        { key: "update", label: "编辑" },
-        { key: "delete", label: "删除" },
-    ];
-
-    function onOpenChange(isOpen: boolean) {
-        open = isOpen;
-        if (isOpen) {
-            localValue = [...value];
-        }
-    }
-
-    function onSave() {
-        value = [...localValue];
-        open = false;
-    }
-
-    function togglePermission(resource: string, action: string, checked: boolean) {
-        if (readonly) return;
-        
-        const perm = `${resource}:${action}`;
-        const wildcard = `${resource}:*`;
-        const readPerm = `${resource}:read`;
-
-        if (checked) {
-            // Logic 1: If checking create/update/delete, auto-check read
-            if (localValue.includes(wildcard)) return; // Already has all
-            
-            let newPerms = [...localValue];
-            if (!newPerms.includes(perm)) {
-                newPerms.push(perm);
-            }
-
-            // Auto-check read if action is not read
-            if (action !== 'read' && !newPerms.includes(readPerm)) {
-                newPerms.push(readPerm);
-            }
-
-            // Check if all actions are present -> Upgrade to wildcard
-            const allActionsPresent = ACTIONS.every(a => newPerms.includes(`${resource}:${a.key}`));
-            if (allActionsPresent) {
-                newPerms = newPerms.filter(p => !p.startsWith(`${resource}:`));
-                newPerms.push(wildcard);
-            }
-            localValue = newPerms;
-        } else {
-            // Logic 2: If unchecking read, auto-uncheck everything else for this resource
-            if (localValue.includes(wildcard)) {
-                // Downgrade from wildcard
-                if (action === 'read') {
-                    // Removing read from wildcard -> remove all for this resource
-                    localValue = localValue.filter(p => p !== wildcard);
-                } else {
-                    // Removing specific action from wildcard -> keep others
-                    const otherActions = ACTIONS
-                        .filter(a => a.key !== action)
-                        .map(a => `${resource}:${a.key}`);
-                    localValue = localValue
-                        .filter(p => p !== wildcard)
-                        .concat(otherActions);
-                }
-            } else {
-                if (action === 'read') {
-                    // Unchecking read -> remove all permissions for this resource
-                    localValue = localValue.filter(p => !p.startsWith(`${resource}:`));
-                } else {
-                    localValue = localValue.filter(p => p !== perm);
-                }
-            }
-        }
-    }
-
-    function toggleResourceAll(resource: string, checked: boolean) {
-        if (readonly) return;
-        const wildcard = `${resource}:*`;
-
-        if (checked) {
-            // Remove any individual permissions for this resource and add wildcard
-            const others = localValue.filter(p => !p.startsWith(`${resource}:`));
-            localValue = [...others, wildcard];
-        } else {
-            localValue = localValue.filter(p => !p.startsWith(`${resource}:`) && p !== wildcard);
-        }
-    }
-
-    function toggleSuperAdmin(checked: boolean) {
-        if (readonly) return;
-        
-        if (checked) {
-            localValue = ["*"];
-        } else {
-            localValue = [];
-        }
-    }
-
-    let isSuperAdmin = $derived(localValue.includes("*"));
-
-    function isResourceAllSelected(resource: string) {
-        if (isSuperAdmin) return true;
-        if (localValue.includes(`${resource}:*`)) return true;
-        return ACTIONS.every(a => localValue.includes(`${resource}:${a.key}`));
-    }
-    
-    function isPermSelected(resource: string, action: string) {
-        if (isSuperAdmin) return true;
-        if (localValue.includes(`${resource}:*`)) return true;
-        return localValue.includes(`${resource}:${action}`);
-    }
-
-    function isResourceIndeterminate(resource: string) {
-        if (isSuperAdmin) return false;
-        if (localValue.includes(`${resource}:*`)) return false;
-        
-        const count = ACTIONS.filter(a => localValue.includes(`${resource}:${a.key}`)).length;
-        return count > 0 && count < ACTIONS.length;
-    }
+	let {
+		value = $bindable([]),
+		readonly = false,
+		triggerText = "管理权限",
+	}: {
+		value: string[];
+		readonly?: boolean;
+		triggerText?: string;
+	} = $props();
+	let open = $state(false);
+	let draft = $state<string[]>([]);
+	const admin = $derived(draft.includes("*"));
+	const labels: Record<string, string> = {
+		read: "查看",
+		create: "创建",
+		update: "编辑",
+		delete: "删除",
+		calculate: "核价",
+		print: "打印小票",
+		refund: "整单退货",
+	};
+	const resources = [
+		...appNavItems.filter(
+			(item) => item.permission && item.permission !== "*" && item.key !== "pos",
+		),
+		{ key: "tier_prices", title: "阶梯价格" },
+		{ key: "pricing", title: "销售核价" },
+	];
+	function actionLabel(key: string, action: string) {
+		return key === "sales" && action === "create"
+			? "收银"
+			: key === "settings" && action === "update"
+				? "配置打印机"
+				: labels[action];
+	}
+	function actions(resource: string) {
+		if (resource === "pricing") return ["calculate"];
+		if (resource === "sales") return ["read", "create", "print", "refund"];
+		if (resource === "settings") return ["read", "update"];
+		if (resource === "quick_query") return ["read"];
+		if (resource === "orders") return ["read", "create", "delete"];
+		return ["read", "create", "update", "delete"];
+	}
+	const missing = $derived(
+		Object.entries(dependencies)
+			.filter(([permission]) => hasPermission(permission, draft))
+			.flatMap(([, required]) => required.filter((p) => !hasPermission(p, draft)))
+			.filter((name, i, list) => list.indexOf(name) === i)
+			.map((name) => resources.find((r) => r.key === name.split(":")[0])?.title),
+	);
+	function toggle(resource: string, action: string, checked: boolean) {
+		if (readonly || admin) return;
+		const available = actions(resource);
+		const rest = draft.filter((p) => !p.startsWith(resource + ":"));
+		let enabled = available.filter((a) => hasPermission(resource + ":" + a, draft));
+		if (checked) {
+			enabled.push(action);
+			if (available.includes("read") && !enabled.includes("read")) enabled.push("read");
+		} else {
+			enabled = action === "read" ? [] : enabled.filter((a) => a !== action);
+		}
+		draft = [...rest, ...enabled.map((a) => resource + ":" + a)];
+	}
 </script>
 
-<Dialog.Root bind:open={open} onOpenChange={onOpenChange}>
-    <Dialog.Trigger>
-        <Button variant="outline" size="sm" class="gap-2">
-            <Settings2 class="h-4 w-4" />
-            {triggerText}
-            {#if value.length > 0}
-                <span class="ml-1 rounded-sm bg-secondary px-1 text-xs font-normal text-secondary-foreground">
-                    {value.includes("*") ? "超级管理员" : `${value.length} 项`}
-                </span>
-            {/if}
-        </Button>
-    </Dialog.Trigger>
-    <Dialog.Content class="max-w-3xl max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden">
-        <Dialog.Header class="px-6 py-6 pb-2 shrink-0">
-            <Dialog.Title class="text-xl">权限配置</Dialog.Title>
-            <Dialog.Description class="mt-1.5">
-                配置用户的系统访问权限，支持按模块快速选择。
-            </Dialog.Description>
-        </Dialog.Header>
-
-        <div class="px-6 py-4 shrink-0">
-            <div class={cn(
-                "flex items-start space-x-3 p-4 rounded-lg border transition-colors",
-                isSuperAdmin ? "bg-primary/5 border-primary/20" : "bg-card hover:bg-accent/5"
-            )}>
-                <Checkbox 
-                    id="modal-super-admin" 
-                    checked={isSuperAdmin}
-                    onCheckedChange={(v) => toggleSuperAdmin(v as boolean)}
-                    disabled={readonly}
-                    class="mt-1"
-                />
-                <div class="grid gap-1.5 leading-none">
-                    <Label for="modal-super-admin" class="text-base font-semibold flex items-center gap-2 cursor-pointer">
-                        <Shield class="h-4 w-4 text-primary" />
-                        超级管理员
-                    </Label>
-                    <p class="text-sm text-muted-foreground leading-relaxed">
-                        授予系统所有资源的所有操作权限。此权限包含所有现有及未来新增的功能模块访问权，请谨慎授予。
-                    </p>
-                </div>
-            </div>
-        </div>
-
-        <div class="px-6 pb-2 flex items-center text-xs font-medium text-muted-foreground uppercase tracking-wider shrink-0">
-            <div class="w-48 pl-2">资源模块</div>
-            <div class="flex-1 grid grid-cols-4 gap-4 text-center">
-                {#each ACTIONS as action}
-                    <div>{action.label}</div>
-                {/each}
-            </div>
-        </div>
-
-        <div class="flex-1 overflow-y-auto min-h-0 border-t">
-            <div class={cn("p-0", isSuperAdmin && "opacity-50 pointer-events-none")}>
-                {#each RESOURCES as resource, i}
-                    <div class={cn(
-                        "flex items-center px-6 py-4 transition-colors hover:bg-muted/30",
-                        i !== RESOURCES.length - 1 && "border-b"
-                    )}>
-                        <div class="w-48 flex items-center gap-3 pr-4">
-                            <Checkbox 
-                                id={`all-${resource.key}`}
-                                checked={isResourceAllSelected(resource.key)} 
-                                indeterminate={isResourceIndeterminate(resource.key)}
-                                onCheckedChange={(v) => toggleResourceAll(resource.key, v as boolean)}
-                                disabled={readonly}
-                            />
-                            <Label for={`all-${resource.key}`} class="flex items-center gap-2 cursor-pointer font-medium">
-                                <resource.icon class="h-4 w-4 text-muted-foreground" />
-                                {resource.label}
-                            </Label>
-                        </div>
-                        
-                        <div class="flex-1 grid grid-cols-4 gap-4">
-                            {#each ACTIONS as action}
-                                {@const perm = `${resource.key}:${action.key}`}
-                                <div class="flex justify-center">
-                                    <Checkbox 
-                                        id={`modal-${perm}`} 
-                                        checked={isPermSelected(resource.key, action.key)}
-                                        onCheckedChange={(v) => togglePermission(resource.key, action.key, v as boolean)}
-                                        disabled={readonly}
-                                        class={cn(
-                                            "data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground",
-                                            // Make read checkbox look distinct if needed, or keep uniform
-                                        )}
-                                    />
-                                </div>
-                            {/each}
-                        </div>
-                    </div>
-                {/each}
-            </div>
-        </div>
-
-        <Dialog.Footer class="p-6 border-t mt-auto bg-muted/10 shrink-0">
-            <div class="flex items-center gap-2 mr-auto text-sm text-muted-foreground">
-                <div class="h-4 w-4 rounded border flex items-center justify-center bg-background">
-                    <div class="h-2.5 w-2.5 rounded-[1px] bg-primary"></div>
-                </div>
-                <span>已启用权限联动：勾选增删改将自动开启查看权限</span>
-            </div>
-            <Button variant="outline" onclick={() => open = false}>取消</Button>
-            <Button onclick={onSave}>保存配置</Button>
-        </Dialog.Footer>
-    </Dialog.Content>
+<Dialog.Root
+	bind:open
+	onOpenChange={(v) => {
+		if (v) draft = [...value];
+	}}
+>
+	<Dialog.Trigger class={buttonVariants({ variant: "outline", size: "sm" })}>
+		<Settings2 />{triggerText}
+		{#if value.length}<span>{value.includes("*") ? "管理员" : value.length + " 项"}</span>{/if}
+	</Dialog.Trigger>
+	<Dialog.Content class="flex flex-col overflow-hidden p-0 sm:max-w-2xl">
+		<Dialog.Header class="px-5 pt-6">
+			<Dialog.Title>配置权限</Dialog.Title>
+			<Dialog.Description>
+				勾选增删改会同时开启该模块的查看权限。只有管理员可管理账号。
+			</Dialog.Description>
+		</Dialog.Header>
+		<div class="bg-muted mx-5 flex items-center gap-3 rounded-xl p-3">
+			<Checkbox
+				id="super-admin"
+				checked={admin}
+				onCheckedChange={(v) => (draft = v ? ["*"] : [])}
+				disabled={readonly}
+			/>
+			<label for="super-admin" class="flex items-center gap-2 font-medium">
+				<Shield size={17} />管理员 · 所有权限
+			</label>
+		</div>
+		{#if !admin}
+			<div class="min-h-0 divide-y overflow-y-auto border-y">
+				{#each resources as resource (resource.key)}
+					<fieldset class="flex flex-wrap items-center justify-between gap-x-3 px-5 py-2">
+						<legend class="sr-only">{resource.title}</legend>
+						<span class="text-sm font-semibold">{resource.title}</span>
+						<div class="flex flex-wrap gap-x-3">
+							{#each actions(resource.key) as action (action)}
+								{const permission = $derived(resource.key + ":" + action)}
+								<div class="flex items-center gap-1">
+									<Checkbox
+										id={permission}
+										disabled={readonly}
+										checked={hasPermission(permission, draft)}
+										onCheckedChange={(v) => toggle(resource.key, action, v)}
+										aria-label={resource.title + " " + actionLabel(resource.key, action)}
+									/>
+									<label
+										for={permission}
+										class="grid min-h-11 cursor-pointer place-items-center text-sm"
+									>
+										{actionLabel(resource.key, action)}
+									</label>
+								</div>
+							{/each}
+						</div>
+					</fieldset>
+				{/each}
+			</div>
+			{#if missing.length}
+				<p role="status" class="text-destructive px-5 text-sm">
+					部分操作还需要开启{missing.join("、")}权限。
+				</p>
+			{/if}
+		{/if}
+		<Dialog.Footer class="flex-row justify-end px-5 pb-5">
+			<Button variant="outline" onclick={() => (open = false)}>{readonly ? "关闭" : "取消"}</Button>
+			{#if !readonly}<Button
+					onclick={() => {
+						value = [...draft];
+						open = false;
+					}}
+				>
+					保存配置
+				</Button>{/if}
+		</Dialog.Footer>
+	</Dialog.Content>
 </Dialog.Root>

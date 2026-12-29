@@ -1,8 +1,8 @@
-use crate::dto::{Claims, LoginResponse, UserInfo};
 use crate::db::models::User;
-use bcrypt::{hash, verify, DEFAULT_COST};
+use crate::dto::{Claims, LoginResponse, UserInfo};
+use bcrypt::{DEFAULT_COST, hash, verify};
 use chrono::Utc;
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -44,11 +44,12 @@ impl AuthService {
     }
 
     /// Generate JWT token for user
-    pub fn generate_token(&self, user: &User) -> Result<LoginResponse, AuthError> {
+    pub fn generate_token(&self, user: &User, jti: uuid::Uuid) -> Result<LoginResponse, AuthError> {
         let now = Utc::now().timestamp();
         let exp = now + self.jwt_expiration;
 
         let claims = Claims {
+            jti,
             sub: user.id,
             username: user.username.clone(),
             permissions: user.get_permissions(),
@@ -59,7 +60,8 @@ impl AuthService {
         let token = encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(self.jwt_secret.as_bytes()),
+            &EncodingKey::from_secret(self.jwt_secret.as_bytes())
+                .map_err(|e| AuthError::TokenGenerationFailed(e.to_string()))?,
         )
         .map_err(|e| AuthError::TokenGenerationFailed(e.to_string()))?;
 
@@ -78,7 +80,8 @@ impl AuthService {
     pub fn validate_token(&self, token: &str) -> Result<Claims, AuthError> {
         decode::<Claims>(
             token,
-            &DecodingKey::from_secret(self.jwt_secret.as_bytes()),
+            &DecodingKey::from_secret(self.jwt_secret.as_bytes())
+                .map_err(|e| AuthError::TokenValidationFailed(e.to_string()))?,
             &Validation::default(),
         )
         .map(|data| data.claims)
@@ -86,11 +89,16 @@ impl AuthService {
     }
 
     /// Authenticate user and generate token
-    pub fn authenticate(&self, user: &User, password: &str) -> Result<LoginResponse, AuthError> {
+    pub fn authenticate(
+        &self,
+        user: &User,
+        password: &str,
+        jti: uuid::Uuid,
+    ) -> Result<LoginResponse, AuthError> {
         if !self.verify_password(password, &user.password_hash)? {
             return Err(AuthError::InvalidCredentials);
         }
 
-        self.generate_token(user)
+        self.generate_token(user, jti)
     }
 }

@@ -97,7 +97,7 @@ impl SupplierRepository {
         suppliers: Vec<SupplierCreateArgs<'_>>,
     ) -> Result<Vec<Supplier>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO suppliers (name, contact_person, phone, email, address, nif, postal_code, city, province, country) "
+            "INSERT INTO suppliers (name, contact_person, phone, email, address, nif, postal_code, city, province, country) ",
         );
 
         query_builder.push_values(suppliers, |mut b, supplier| {
@@ -159,7 +159,6 @@ impl SupplierRepository {
         .fetch_one(pool)
         .await
     }
-
 }
 
 // Implement soft delete methods using macro

@@ -1,19 +1,23 @@
 <script lang="ts" generics="TEntity extends { id: number }, TCreateRequest">
+	import { resolve } from "$app/paths";
+	import type { RouteId } from "$app/types";
+	import { canUse } from "#lib/navigation/app-nav.ts";
+	import { auth } from "#lib/auth/auth.ts";
 	import { untrack } from "svelte";
 	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
-	import * as Card from "$lib/components/ui/card";
-	import { Button } from "$lib/components/ui/button";
-	import * as AlertDialog from "$lib/components/ui/alert-dialog";
+	import * as Card from "#lib/components/ui/card/index.ts";
+	import { Button } from "#lib/components/ui/button/index.ts";
+	import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
 	import { Plus, LoaderCircle, Trash2, FileDown } from "@lucide/svelte";
 	import { toast } from "svelte-sonner";
-	import DataTable from "$lib/components/custom/data-table/data-table.svelte";
-	import DataTableCheckbox from "$lib/components/custom/data-table/table-checkbox-adapter.svelte";
-	import DataTableHeaderCheckbox from "$lib/components/custom/data-table/table-header-checkbox-adapter.svelte";
-	import { TableState } from "$lib/components/custom/data-table/table-state.svelte";
-	import { TableOperations } from "$lib/components/custom/data-table/table-operations.svelte";
-	import CsvImportMenu from "$lib/components/custom/csv-import-menu.svelte";
-	import type { CrudPageConfig } from "$lib/types/crud-page";
+	import DataTable from "#lib/components/custom/data-table/data-table.svelte";
+	import DataTableCheckbox from "#lib/components/custom/data-table/table-checkbox-adapter.svelte";
+	import DataTableHeaderCheckbox from "#lib/components/custom/data-table/table-header-checkbox-adapter.svelte";
+	import { TableState } from "#lib/components/custom/data-table/table-state.svelte.ts";
+	import { TableOperations } from "#lib/components/custom/data-table/table-operations.svelte.ts";
+	import CsvImportMenu from "#lib/components/custom/csv-import-menu.svelte";
+	import type { CrudPageConfig } from "#lib/types/crud-page.ts";
 
 	/**
 	 * Generic CRUD Page Component
@@ -31,47 +35,56 @@
 	 * ```
 	 */
 
-	let { config } = $props<{
+	let {
+		config,
+	}: {
 		config: CrudPageConfig<TEntity, TCreateRequest>;
-	}>();
+	} = $props();
 
+	const can = (action: string) => canUse(config.pageKey + ":" + action, $auth.permissions);
 	// Initialize Table State
-	let tableState = $derived(new TableState<TEntity>({
-		pageKey: config.pageKey,
-		syncUrl: true,
-		fetcher: async (params) => {
-			const res = await config.apis.list({
-				page: params.page,
-				pageSize: params.pageSize,
-				search: params.searchQuery,
-				searchKey: params.searchKey,
-				sortBy: params.sortBy,
-				sortOrder: params.sortOrder,
-			});
-			return {
-				data: res.items,
-				total: res.total,
-			};
-		},
-	}));
+	let tableState = $derived(
+		new TableState<TEntity>({
+			pageKey: config.pageKey,
+			syncUrl: true,
+			fetcher: async (params) => {
+				const res = await config.apis.list({
+					page: params.page,
+					pageSize: params.pageSize,
+					search: params.searchQuery,
+					searchKey: params.searchKey,
+					sortBy: params.sortBy,
+					sortOrder: params.sortOrder,
+				});
+				return {
+					data: res.items,
+					total: res.total,
+				};
+			},
+		}),
+	);
 
 	// Initialize Table Operations (only if CSV is configured)
-	let tableOps = $derived(config.csvFields
-		? new TableOperations<TEntity, TCreateRequest>({
-				state: tableState,
-				csvFields: config.csvFields,
-				exportName: config.exportName || `${config.title}导出`,
-				apis: {
-					list: config.apis.list,
-					createBulk: config.apis.createBulk,
-					deleteBulk: config.apis.deleteBulk,
-				},
-				templateData: config.templateData || [],
-		  })
-		: null);
+	let tableOps = $derived(
+		config.csvFields
+			? new TableOperations<TEntity, TCreateRequest>({
+					state: tableState,
+					csvFields: config.csvFields,
+					exportName: config.exportName || `${config.title}导出`,
+					apis: {
+						list: config.apis.list,
+						createBulk: config.apis.createBulk,
+						deleteBulk: config.apis.deleteBulk,
+					},
+					templateData: config.templateData || [],
+				})
+			: null,
+	);
 
 	// Create/Edit Dialog State
-	let isDialogOpen = $state(false);
+	let isDialogOpen = $state(
+		untrack(() => can("create") && page.url.searchParams.get("action") === "create"),
+	);
 	let isSaving = $state(false);
 	let editingItem = $state<TEntity | null>(null);
 
@@ -92,13 +105,21 @@
 			class: "w-[60px]",
 			sticky: "left" as const,
 		},
-		...config.columns,
+		...config.columns.filter(
+			(c) =>
+				c.key !== "actions" ||
+				config.onView ||
+				config.onManageUnits ||
+				can("update") ||
+				can("delete"),
+		),
 	]);
 
 	// Prepare display data with action handlers
 	let displayData = $derived(
 		tableState.data.map((item) => ({
 			...item,
+			resource: config.pageKey,
 			onEdit: () => openEditDialog(item),
 			onDelete: () => openDeleteDialog(item),
 			onView: config.onView ? () => config.onView!(item) : undefined,
@@ -132,7 +153,7 @@
 		} catch (error) {
 			console.error(error);
 			let message = error instanceof Error ? error.message : String(error);
-			
+
 			// Handle foreign key constraints
 			if (message.includes("violates foreign key constraint")) {
 				if (message.includes("products_supplier_id_fkey")) {
@@ -143,7 +164,7 @@
 					message = "数据关联错误，请检查所选数据是否有效";
 				}
 			}
-			
+
 			toast.error("保存失败: " + message);
 		} finally {
 			isSaving = false;
@@ -174,54 +195,33 @@
 
 	$effect(() => {
 		// Track tableState changes (e.g. config change)
-		tableState;
+		const current = tableState;
 		// Initial load without tracking load() internals
 		untrack(() => {
-			tableState.load();
+			current.load();
 		});
 	});
 
 	// Sync dialog state to URL
 	$effect(() => {
 		const currentAction = untrack(() => page.url.searchParams.get("action"));
-		const shouldHaveAction = isDialogOpen;
+		const shouldHaveAction = isDialogOpen && !editingItem;
 		const hasAction = currentAction === "create";
 
 		if (shouldHaveAction && !hasAction) {
 			const url = new URL(window.location.href);
 			url.searchParams.set("action", "create");
-			goto(url.toString(), { replaceState: true, noScroll: true, keepFocus: true });
+			goto(resolve((url.pathname + url.search + url.hash) as RouteId), {
+				replace: true,
+				shallow: true,
+			});
 		} else if (!shouldHaveAction && hasAction) {
 			const url = new URL(window.location.href);
 			url.searchParams.delete("action");
-			goto(url.toString(), { replaceState: true, noScroll: true, keepFocus: true });
-		}
-	});
-
-	// Focus management when delete dialog closes
-	$effect(() => {
-		if (!isDeleteDialogOpen) {
-			setTimeout(() => {
-				const activeEl = document.activeElement;
-				if (
-					activeEl instanceof HTMLElement &&
-					(activeEl.tagName === "BUTTON" || activeEl.getAttribute("role") === "menuitem")
-				) {
-					activeEl.blur();
-				}
-			}, 50);
-		}
-	});
-
-	// Focus management when bulk delete dialog closes
-	$effect(() => {
-		if (tableOps && !tableOps.isBulkDeleteConfirmOpen) {
-			setTimeout(() => {
-				const activeEl = document.activeElement;
-				if (activeEl instanceof HTMLElement && activeEl.tagName === "BUTTON") {
-					activeEl.blur();
-				}
-			}, 50);
+			goto(resolve((url.pathname + url.search + url.hash) as RouteId), {
+				replace: true,
+				shallow: true,
+			});
 		}
 	});
 
@@ -254,15 +254,15 @@
 		</div>
 
 		<div class="flex items-center gap-2">
-			<Button onclick={openCreateDialog}>
-				<Plus class="mr-2 h-4 w-4" />
-				新增{config.title}
-			</Button>
+			{#if can("create")}<Button onclick={openCreateDialog}>
+					<Plus class="mr-2 h-4 w-4" />
+					新增{config.title}
+				</Button>{/if}
 			{#if tableOps}
 				<CsvImportMenu
 					templateData={tableOps.templateData}
-					onImport={(data) => tableOps.handleImport(data)}
-					onExportAll={() => tableOps.handleExportAll()}
+					onImport={can("create") ? (data) => tableOps?.handleImport(data) : undefined}
+					onExportAll={() => tableOps?.handleExportAll()}
 				/>
 			{/if}
 		</div>
@@ -309,14 +309,14 @@
 									<FileDown class="mr-2 h-4 w-4" />
 									导出选中 ({tableState.selected.length})
 								</Button>
-								<Button
-									variant="destructive"
-									size="sm"
-									onclick={() => tableOps.handleBulkDelete()}
-								>
-									<Trash2 class="mr-2 h-4 w-4" />
-									批量删除 ({tableState.selected.length})
-								</Button>
+								{#if can("delete")}<Button
+										variant="destructive"
+										size="sm"
+										onclick={() => tableOps.handleBulkDelete()}
+									>
+										<Trash2 class="mr-2 h-4 w-4" />
+										批量删除 ({tableState.selected.length})
+									</Button>{/if}
 							{/if}
 						</div>
 					{/if}
@@ -328,7 +328,7 @@
 
 <!-- Create/Edit Dialog -->
 {#if config.formComponent}
-	{@const FormDialog = config.formComponent}
+	{const FormDialog = $derived(config.formComponent)}
 	<FormDialog
 		bind:open={isDialogOpen}
 		initialData={editingItem}
@@ -343,7 +343,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>确认删除?</AlertDialog.Title>
 			<AlertDialog.Description>
-				{@html getDeleteMessage().replace('\n', '<br />')}
+				<span class="whitespace-pre-line">{getDeleteMessage()}</span>
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
@@ -367,7 +367,7 @@
 			<AlertDialog.Header>
 				<AlertDialog.Title>确认批量删除?</AlertDialog.Title>
 				<AlertDialog.Description>
-					{@html getBulkDeleteMessage().replace('\n', '<br />')}
+					<span class="whitespace-pre-line">{getBulkDeleteMessage()}</span>
 				</AlertDialog.Description>
 			</AlertDialog.Header>
 			<AlertDialog.Footer>

@@ -1,43 +1,40 @@
 <script lang="ts">
-  import * as Breadcrumb from "$lib/components/ui/breadcrumb";
-  import { Separator } from "$lib/components/ui/separator";
-  import * as Sidebar from "$lib/components/ui/sidebar";
-  import { appNavItems, defaultAppHref } from "$lib/navigation/app-nav";
-  
-  import { page } from "$app/stores";
+	import { resolve } from "$app/paths";
 
-  function getRouteTitle(url: string) {
-    const item = appNavItems.find((i) => url === i.href || url.startsWith(`${i.href}/`));
-    return item?.title;
-  }
-
-  const currentTitle = $derived(getRouteTitle($page.url.pathname) || "工作台");
+	import { SidebarTrigger } from "#lib/components/ui/sidebar/index.ts";
+	import { canUse, navItem } from "#lib/navigation/app-nav.ts";
+	import { page } from "$app/state";
+	import { auth } from "#lib/auth/auth.ts";
+	import { ScanBarcode } from "@lucide/svelte";
+	const item = $derived(navItem(page.url.pathname));
 </script>
 
+<svelte:head><title>{item?.title} · 螃蟹零售</title></svelte:head>
 <header
-  class="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-2 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 border-b bg-background px-4"
+	class="sticky top-0 z-30 flex min-h-14 shrink-0 items-center gap-3 border-b bg-(--bar) px-4 backdrop-blur-xl md:px-7"
 >
-  <div class="flex items-center gap-2">
-    <Sidebar.SidebarTrigger class="-ml-1" />
-    <Separator orientation="vertical" class="mr-2 h-4" />
-    <Breadcrumb.Root>
-      <Breadcrumb.List>
-        <Breadcrumb.Item class="hidden md:block">
-          <Breadcrumb.Link
-            href={defaultAppHref}
-          >
-            螃蟹批发系统
-          </Breadcrumb.Link>
-        </Breadcrumb.Item>
-        <Breadcrumb.Separator class="hidden md:block" />
-        <Breadcrumb.Item>
-          <Breadcrumb.Page>
-            {currentTitle}
-          </Breadcrumb.Page>
-        </Breadcrumb.Item>
-      </Breadcrumb.List>
-    </Breadcrumb.Root>
-  </div>
-
-
+	<SidebarTrigger aria-label="切换侧边栏" class="size-9" />
+	<span class="text-muted-foreground text-sm">{item?.group}</span>
+	<span class="text-muted-foreground" aria-hidden="true">/</span>
+	<span class="text-sm font-semibold">{item?.title}</span>
+	{#if canUse("quick_query:read", $auth.permissions) && item?.key !== "quick_query"}
+		<a
+			class="text-primary ml-auto flex min-h-11 items-center gap-2 text-sm font-medium"
+			href={resolve("/app/quick-query")}
+			aria-label="快速查价"
+		>
+			<ScanBarcode size={20} /><span class="hidden sm:inline">快速查价</span>
+		</a>
+	{/if}
 </header>
+
+<style>
+	header {
+		container: toolbar / inline-size;
+	}
+	@container toolbar (max-width: 17rem) {
+		header > span:not(:last-of-type) {
+			display: none;
+		}
+	}
+</style>

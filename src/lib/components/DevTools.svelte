@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { logger } from '$lib/utils/logger';
-	import { auth } from '$lib/auth/auth';
+	import { onMount } from "svelte";
+	import { logger } from "#lib/utils/logger.ts";
+	import { auth } from "#lib/auth/auth.ts";
 
 	let isOpen = $state(false);
-	let activeTab = $state<'logs' | 'auth' | 'performance'>('logs');
-	let logs = $state<any[]>([]);
+	let activeTab = $state<"logs" | "auth" | "performance">("logs");
+	let logs = $state<ReturnType<typeof logger.getRecentLogs>>([]);
+	const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
 
 	// Only show in development mode
 	const isDev = import.meta.env.DEV;
@@ -15,14 +16,14 @@
 
 		// Keyboard shortcut: Ctrl/Cmd + Shift + D
 		const handleKeyDown = (e: KeyboardEvent) => {
-			if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'D') {
+			if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "D") {
 				e.preventDefault();
 				isOpen = !isOpen;
 			}
 		};
 
-		window.addEventListener('keydown', handleKeyDown);
-		return () => window.removeEventListener('keydown', handleKeyDown);
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
 	});
 
 	function refreshLogs() {
@@ -36,9 +37,9 @@
 
 	function downloadLogs() {
 		const data = logger.exportLogs();
-		const blob = new Blob([data], { type: 'application/json' });
+		const blob = new Blob([data], { type: "application/json" });
 		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
+		const a = document.createElement("a");
 		a.href = url;
 		a.download = `logs-${new Date().toISOString()}.json`;
 		a.click();
@@ -46,34 +47,25 @@
 	}
 
 	function copyAuthToken() {
-		const token = localStorage.getItem('auth_token');
+		const token = localStorage.getItem("auth_token");
 		if (token) {
 			navigator.clipboard.writeText(token);
-			alert('Token copied to clipboard');
+			alert("Token copied to clipboard");
 		}
 	}
 
 	$effect(() => {
-		if (isOpen && activeTab === 'logs') {
+		if (isOpen && activeTab === "logs") {
 			refreshLogs();
 		}
 	});
 </script>
 
 {#if isDev}
-	<!-- Toggle button -->
-	<button
-		onclick={() => (isOpen = !isOpen)}
-		class="fixed bottom-4 right-4 z-50 rounded-full bg-gray-800 p-3 text-white shadow-lg hover:bg-gray-700"
-		title="DevTools (Ctrl+Shift+D)"
-	>
-		🛠️
-	</button>
-
-	<!-- DevTools panel -->
+	<!-- Ctrl/Cmd + Shift + D -->
 	{#if isOpen}
 		<div
-			class="fixed bottom-20 right-4 z-50 h-125 w-150 overflow-hidden rounded-lg border border-gray-300 bg-white shadow-2xl"
+			class="fixed right-4 bottom-20 z-50 h-125 w-150 overflow-hidden rounded-lg border border-gray-300 bg-white shadow-2xl"
 		>
 			<!-- Header -->
 			<div class="flex items-center justify-between border-b bg-gray-100 px-4 py-2">
@@ -86,7 +78,7 @@
 			<!-- Tabs -->
 			<div class="flex border-b bg-gray-50">
 				<button
-					onclick={() => (activeTab = 'logs')}
+					onclick={() => (activeTab = "logs")}
 					class="px-4 py-2 {activeTab === 'logs'
 						? 'border-b-2 border-blue-500 bg-white'
 						: 'hover:bg-gray-100'}"
@@ -94,7 +86,7 @@
 					日志
 				</button>
 				<button
-					onclick={() => (activeTab = 'auth')}
+					onclick={() => (activeTab = "auth")}
 					class="px-4 py-2 {activeTab === 'auth'
 						? 'border-b-2 border-blue-500 bg-white'
 						: 'hover:bg-gray-100'}"
@@ -102,7 +94,7 @@
 					认证
 				</button>
 				<button
-					onclick={() => (activeTab = 'performance')}
+					onclick={() => (activeTab = "performance")}
 					class="px-4 py-2 {activeTab === 'performance'
 						? 'border-b-2 border-blue-500 bg-white'
 						: 'hover:bg-gray-100'}"
@@ -113,7 +105,7 @@
 
 			<!-- Content -->
 			<div class="h-[calc(100%-100px)] overflow-y-auto p-4">
-				{#if activeTab === 'logs'}
+				{#if activeTab === "logs"}
 					<div class="space-y-2">
 						<div class="flex gap-2">
 							<button
@@ -137,7 +129,7 @@
 						</div>
 
 						<div class="space-y-1 font-mono text-xs">
-							{#each logs as log}
+							{#each logs as log, i (i)}
 								<div
 									class="rounded border p-2 {log.level === 'ERROR'
 										? 'border-red-300 bg-red-50'
@@ -168,14 +160,14 @@
 							{/each}
 						</div>
 					</div>
-				{:else if activeTab === 'auth'}
+				{:else if activeTab === "auth"}
 					<div class="space-y-4">
 						<div>
 							<h4 class="mb-2 font-semibold">认证状态</h4>
 							<div class="space-y-2 rounded bg-gray-50 p-3 font-mono text-sm">
 								<div>
 									<span class="font-semibold">登录状态:</span>
-									{$auth.isLoggedIn ? '✅ 已登录' : '❌ 未登录'}
+									{$auth.isLoggedIn ? "✅ 已登录" : "❌ 未登录"}
 								</div>
 								<div>
 									<span class="font-semibold">权限:</span>
@@ -197,17 +189,15 @@
 							<h4 class="mb-2 font-semibold">LocalStorage</h4>
 							<pre class="rounded bg-gray-50 p-3 text-xs">{JSON.stringify(
 									{
-										auth_token: localStorage.getItem('auth_token')
-											? '*** (已设置)'
-											: '未设置',
-										auth_permissions: localStorage.getItem('auth_permissions'),
+										auth_token: localStorage.getItem("auth_token") ? "*** (已设置)" : "未设置",
+										auth_permissions: localStorage.getItem("auth_permissions"),
 									},
 									null,
-									2
+									2,
 								)}</pre>
 						</div>
 					</div>
-				{:else if activeTab === 'performance'}
+				{:else if activeTab === "performance"}
 					<div class="space-y-4">
 						<div>
 							<h4 class="mb-2 font-semibold">页面性能</h4>
@@ -218,9 +208,7 @@
 								</div>
 								<div>
 									<span class="font-semibold">内存使用:</span>
-									{(performance as any).memory
-										? `${((performance as any).memory.usedJSHeapSize / 1024 / 1024).toFixed(2)} MB`
-										: 'N/A'}
+									{memory ? `${(memory.usedJSHeapSize / 1024 / 1024).toFixed(2)} MB` : "N/A"}
 								</div>
 								<div>
 									<span class="font-semibold">当前 URL:</span>
@@ -238,7 +226,7 @@
 										MODE: import.meta.env.MODE,
 									},
 									null,
-									2
+									2,
 								)}</pre>
 						</div>
 					</div>

@@ -101,7 +101,7 @@ impl CustomerRepository {
         customers: Vec<CustomerCreateArgs<'_>>,
     ) -> Result<Vec<Customer>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country, customer_group_id) "
+            "INSERT INTO customers (name, contact_person, phone, email, address, nif, postal_code, city, province, country, customer_group_id) ",
         );
 
         query_builder.push_values(customers, |mut b, customer| {

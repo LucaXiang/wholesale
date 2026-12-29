@@ -1,0 +1,194 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE product_units\n            SET\n                unit_name = COALESCE($2, unit_name),\n                barcode = COALESCE($3, barcode),\n                conversion_factor = COALESCE($4, conversion_factor),\n                level = COALESCE($5, level),\n                description = COALESCE($6, description),\n                price_multiplier = COALESCE($7, price_multiplier),\n                is_purchasable = COALESCE($8, is_purchasable),\n                is_salable = COALESCE($9, is_salable),\n                is_default = COALESCE($10, is_default),\n                is_active = COALESCE($11, is_active),\n                updated_at = NOW()\n            WHERE id = $1\n            RETURNING\n                id,\n                product_id,\n                unit_name,\n                barcode,\n                conversion_factor as \"conversion_factor!: _\",\n                level,\n                description,\n                price_multiplier as \"price_multiplier!: _\",\n                is_purchasable as \"is_purchasable!\",\n                is_salable as \"is_salable!\",\n                is_default as \"is_default!\",\n                is_active as \"is_active!\",\n                created_at,\n                updated_at\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "product_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "product_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "unit_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "unit_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "barcode",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "barcode"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "conversion_factor!: _",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "conversion_factor"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "level",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "level"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "price_multiplier!: _",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "price_multiplier"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "is_purchasable!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "is_purchasable"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "is_salable!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "is_salable"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "is_default!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "is_default"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "is_active!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "is_active"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "product_units",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Varchar",
+        "Varchar",
+        "Numeric",
+        "Int4",
+        "Varchar",
+        "Numeric",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "699799a5244d48d9783fcc286871b145297ec1a03b7fe96ada1da4c0d39e2288"
+}

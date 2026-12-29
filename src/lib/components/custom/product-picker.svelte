@@ -1,28 +1,28 @@
 <script lang="ts">
-	import ModalPicker from '$lib/components/custom/modal-picker.svelte';
-	import * as Select from '$lib/components/ui/select';
-	import { Label } from '$lib/components/ui/label';
+	import ModalPicker from "#lib/components/custom/modal-picker.svelte";
+	import * as Select from "#lib/components/ui/select/index.ts";
+	import { Label } from "#lib/components/ui/label/index.ts";
 	import {
 		getProductsApi,
 		getProductUnitsApi,
 		getProductUnitApi,
-		getProductApi
-	} from '$lib/api/client';
-	import type { FieldOption } from '$lib/types/form';
-	import type { ProductUnit } from '$lib/api/schemas';
+		getProductApi,
+	} from "#lib/api/client.ts";
+	import type { FieldOption } from "#lib/types/form.ts";
+	import type { ProductUnit } from "#lib/api/schemas.ts";
 
 	let {
 		value = $bindable(),
 		disabled = false,
-		placeholder = '请选择产品...'
-	} = $props<{
+		placeholder = "请选择产品...",
+	}: {
 		value: number | null | undefined;
 		disabled?: boolean;
 		placeholder?: string;
-	}>();
+	} = $props();
 
 	let selectedProductId = $state<number | null>(null);
-	let selectedProductLabel = $state('');
+	let selectedProductLabel = $state("");
 	let units = $state<ProductUnit[]>([]);
 	let loadingUnits = $state(false);
 
@@ -53,11 +53,11 @@
 			// Set label first so ModalPicker displays it
 			const product = await getProductApi(unit.product_id);
 			selectedProductLabel = product.name;
-			
-            // Set ID last to trigger effect
-            selectedProductId = unit.product_id;
+
+			// Set ID last to trigger effect
+			selectedProductId = unit.product_id;
 		} catch (e) {
-			console.error('Failed to load initial product data', e);
+			console.error("Failed to load initial product data", e);
 		}
 	}
 
@@ -65,7 +65,7 @@
 		loadingUnits = true;
 		try {
 			units = await getProductUnitsApi(productId);
-			
+
 			// If current value is not valid for this product, select default
 			const currentUnitInList = units.find((u) => u.id === value);
 			if (!currentUnitInList) {
@@ -74,11 +74,11 @@
 					value = defaultUnit.id;
 				} else {
 					// No units?
-					value = null; 
+					value = null;
 				}
 			}
 		} catch (e) {
-			console.error('Failed to load units', e);
+			console.error("Failed to load units", e);
 			units = [];
 		} finally {
 			loadingUnits = false;
@@ -90,7 +90,7 @@
 		return res.items.map((p) => ({
 			label: p.name,
 			value: p.id,
-			data: p
+			data: p,
 		}));
 	}
 
@@ -111,8 +111,8 @@
 			{disabled}
 			storageKey="product-picker-history"
 			displayFields={[
-				{ key: 'sku', label: 'SKU' },
-				{ key: 'category_name', label: '分类' }
+				{ key: "sku", label: "SKU" },
+				{ key: "category_name", label: "分类" },
 			]}
 		/>
 	</div>
@@ -121,7 +121,7 @@
 		<div class="space-y-1">
 			<Label>选择单位</Label>
 			{#if loadingUnits}
-				<div class="text-sm text-muted-foreground">加载单位中...</div>
+				<div class="text-muted-foreground text-sm">加载单位中...</div>
 			{:else if units.length > 0}
 				<Select.Root
 					type="single"
@@ -130,10 +130,10 @@
 					{disabled}
 				>
 					<Select.Trigger>
-						{units.find((u) => u.id === value)?.unit_name || '请选择单位'}
+						{units.find((u) => u.id === value)?.unit_name || "请选择单位"}
 					</Select.Trigger>
 					<Select.Content>
-						{#each units as unit}
+						{#each units as unit (unit.id)}
 							<Select.Item value={unit.id.toString()}>
 								{unit.unit_name}
 								{#if Number(unit.conversion_factor) > 1}

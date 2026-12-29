@@ -1,15 +1,15 @@
 use crate::api::error::ApiError;
 use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::{CategoryCreateArgs, CategoryRepository, CategoryUpdateArgs};
-use crate::dto::categories::{
-    BulkCreateCategoryRequest, CategoryResponse, CreateCategoryRequest,
-    DeleteCategoriesRequest, UpdateCategoryRequest,
-};
 use crate::dto::Claims;
+use crate::dto::categories::{
+    BulkCreateCategoryRequest, CategoryResponse, CreateCategoryRequest, DeleteCategoriesRequest,
+    UpdateCategoryRequest,
+};
 use axum::{
+    Extension, Json,
     extract::{Path, State},
     http::StatusCode,
-    Extension, Json,
 };
 use sqlx::PgPool;
 
@@ -98,9 +98,7 @@ pub async fn update_category(
     let category = CategoryRepository::update(&pool, id, args)
         .await
         .map_err(|e| match e {
-            sqlx::Error::RowNotFound => {
-                ApiError::NotFound(format!("Category {} not found", id))
-            }
+            sqlx::Error::RowNotFound => ApiError::NotFound(format!("Category {} not found", id)),
             _ => ApiError::from(e),
         })?;
 

@@ -1,15 +1,15 @@
 use crate::api::error::ApiError;
 use crate::api::middleware::auth::check_permission;
 use crate::db::repositories::{TierPriceCreateArgs, TierPriceRepository, TierPriceUpdateArgs};
+use crate::dto::Claims;
 use crate::dto::pricing::{
     BatchCreateTierPricesRequest, CreateTierPriceRequest, DeleteTierPricesRequest,
     TierPriceResponse, UpdateTierPriceRequest,
 };
-use crate::dto::Claims;
 use axum::{
+    Extension, Json,
     extract::{Path, Query, State},
     http::StatusCode,
-    Extension, Json,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -133,19 +133,19 @@ pub async fn update_tier_price(
     check_permission(&claims, "tier_prices:update")?;
 
     // Validation
-    if let Some(min_quantity) = req.min_quantity {
-        if min_quantity <= 0 {
-            return Err(ApiError::ValidationError(
-                "Minimum quantity must be greater than 0".to_string(),
-            ));
-        }
+    if let Some(min_quantity) = req.min_quantity
+        && min_quantity <= 0
+    {
+        return Err(ApiError::ValidationError(
+            "Minimum quantity must be greater than 0".to_string(),
+        ));
     }
-    if let Some(price) = req.price {
-        if price < rust_decimal::Decimal::ZERO {
-            return Err(ApiError::ValidationError(
-                "Price cannot be negative".to_string(),
-            ));
-        }
+    if let Some(price) = req.price
+        && price < rust_decimal::Decimal::ZERO
+    {
+        return Err(ApiError::ValidationError(
+            "Price cannot be negative".to_string(),
+        ));
     }
 
     let args = TierPriceUpdateArgs {

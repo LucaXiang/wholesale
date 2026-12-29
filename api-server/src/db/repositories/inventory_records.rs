@@ -1,24 +1,6 @@
 use crate::db::models::{InventoryRecord, InventoryRecordWithProduct};
-use rust_decimal::Decimal;
+use crate::dto::{CreateInventoryRecordRequest, UpdateInventoryRecordRequest};
 use sqlx::{PgPool, Postgres, QueryBuilder};
-
-pub struct InventoryRecordCreateArgs<'a> {
-    pub product_id: i64,
-    pub product_unit_id: Option<i64>,
-    pub record_type: &'a str,
-    pub quantity: i32,
-    pub unit_price: Decimal,
-    pub total_price: Decimal,
-    pub note: Option<&'a str>,
-}
-
-pub struct InventoryRecordUpdateArgs<'a> {
-    pub record_type: Option<&'a str>,
-    pub quantity: Option<i32>,
-    pub unit_price: Option<Decimal>,
-    pub total_price: Option<Decimal>,
-    pub note: Option<&'a str>,
-}
 
 pub struct InventoryRecordRepository;
 
@@ -74,6 +56,10 @@ impl InventoryRecordRepository {
                     "product_sku" => "p.sku ILIKE ",
                     "record_type" => "ir.record_type ILIKE ",
                     "note" => "ir.note ILIKE ",
+                    "quantity" => "ir.quantity::text ILIKE ",
+                    "unit_price" => "ir.unit_price::text ILIKE ",
+                    "total_price" => "ir.total_price::text ILIKE ",
+                    "created_at" => "ir.created_at::text ILIKE ",
                     _ => "DEFAULT",
                 }
             } else {
@@ -120,6 +106,7 @@ impl InventoryRecordRepository {
                 "product_sku" => "p.sku",
                 "record_type" => "ir.record_type",
                 "quantity" => "ir.quantity",
+                "note" => "ir.note",
                 "unit_price" => "ir.unit_price",
                 "total_price" => "ir.total_price",
                 "created_at" => "ir.created_at",
@@ -136,6 +123,7 @@ impl InventoryRecordRepository {
             query_builder.push(" ORDER BY ir.created_at DESC");
         }
 
+        query_builder.push(", ir.id DESC");
         // Pagination
         if page > 0 && page_size > 0 {
             let offset = (page - 1) * page_size;
@@ -190,93 +178,82 @@ impl InventoryRecordRepository {
         .await
     }
 
-    /// Create new inventory record
     pub async fn create(
         pool: &PgPool,
-        args: InventoryRecordCreateArgs<'_>,
+        input: CreateInventoryRecordRequest,
     ) -> Result<InventoryRecord, sqlx::Error> {
-        Self::create_tx(pool, args).await
-    }
-
-    /// Create new inventory record (transaction-aware version)
-    pub async fn create_tx<'a, E>(
-        executor: E,
-        args: InventoryRecordCreateArgs<'_>,
-    ) -> Result<InventoryRecord, sqlx::Error>
-    where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
-    {
-        sqlx::query_as(
-            r#"
-            INSERT INTO inventory_records (product_id, product_unit_id, record_type, quantity, unit_price, total_price, note)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING *
-            "#,
+        let mut tx = pool.begin().await?;
+        // Serialize before sequence allocation, not after reading the current stock.
+        sqlx::query("SELECT id FROM products WHERE id=$1 AND is_active FOR UPDATE")
+            .bind(input.product_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO inventory_records
+            (product_id, product_unit_id, record_type, quantity, unit_price, note)
+            VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
         )
-        .bind(args.product_id)
-        .bind(args.product_unit_id)
-        .bind(args.record_type)
-        .bind(args.quantity)
-        .bind(args.unit_price)
-        .bind(args.total_price)
-        .bind(args.note)
-        .fetch_one(executor)
-        .await
+        .bind(input.product_id)
+        .bind(input.product_unit_id)
+        .bind(input.record_type)
+        .bind(input.quantity)
+        .bind(input.unit_price)
+        .bind(input.note)
+        .fetch_one(&mut *tx)
+        .await?;
+        Self::finish(tx, id).await
     }
 
-    /// Update inventory record
+    async fn lock_product(
+        pool: &PgPool,
+        id: i64,
+    ) -> Result<sqlx::Transaction<'_, Postgres>, sqlx::Error> {
+        let mut tx = pool.begin().await?;
+        sqlx::query("SELECT id FROM products WHERE id=(SELECT product_id FROM inventory_records WHERE id=$1) FOR UPDATE")
+            .bind(id).fetch_one(&mut *tx).await?;
+        Ok(tx)
+    }
+
+    async fn finish(
+        mut tx: sqlx::Transaction<'_, Postgres>,
+        id: i64,
+    ) -> Result<InventoryRecord, sqlx::Error> {
+        // Read after the posting trigger has completed, while the product is locked.
+        let record = sqlx::query_as("SELECT * FROM inventory_records WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(record)
+    }
+
     pub async fn update(
         pool: &PgPool,
         id: i64,
-        args: InventoryRecordUpdateArgs<'_>,
+        input: UpdateInventoryRecordRequest,
     ) -> Result<InventoryRecord, sqlx::Error> {
-        Self::update_tx(pool, id, args).await
-    }
-
-    /// Update inventory record (transaction-aware version)
-    pub async fn update_tx<'a, E>(
-        executor: E,
-        id: i64,
-        args: InventoryRecordUpdateArgs<'_>,
-    ) -> Result<InventoryRecord, sqlx::Error>
-    where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
-    {
-        sqlx::query_as(
-            r#"
-            UPDATE inventory_records
-            SET record_type = COALESCE($2, record_type),
-                quantity = COALESCE($3, quantity),
-                unit_price = COALESCE($4, unit_price),
-                total_price = COALESCE($5, total_price),
-                note = COALESCE($6, note)
-            WHERE id = $1
-            RETURNING *
-            "#,
+        let mut tx = Self::lock_product(pool, id).await?;
+        sqlx::query(
+            "UPDATE inventory_records SET record_type=COALESCE($2,record_type),
+            quantity=COALESCE($3,quantity), unit_price=COALESCE($4,unit_price),
+            note=COALESCE($5,note) WHERE id=$1 RETURNING id",
         )
         .bind(id)
-        .bind(args.record_type)
-        .bind(args.quantity)
-        .bind(args.unit_price)
-        .bind(args.total_price)
-        .bind(args.note)
-        .fetch_one(executor)
-        .await
+        .bind(input.record_type)
+        .bind(input.quantity)
+        .bind(input.unit_price)
+        .bind(input.note)
+        .fetch_one(&mut *tx)
+        .await?;
+        Self::finish(tx, id).await
     }
 
-    /// Delete inventory record (hard delete - for corrections)
     pub async fn delete(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-        Self::delete_tx(pool, id).await
-    }
-
-    /// Delete inventory record (transaction-aware version)
-    pub async fn delete_tx<'a, E>(executor: E, id: i64) -> Result<(), sqlx::Error>
-    where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
-    {
-        sqlx::query!("DELETE FROM inventory_records WHERE id = $1", id)
-            .execute(executor)
+        let mut tx = Self::lock_product(pool, id).await?;
+        sqlx::query("DELETE FROM inventory_records WHERE id=$1 RETURNING id")
+            .bind(id)
+            .fetch_one(&mut *tx)
             .await?;
-        Ok(())
+        tx.commit().await
     }
 }

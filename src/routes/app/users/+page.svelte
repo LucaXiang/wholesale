@@ -1,10 +1,13 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
+	import type { RouteId } from "$app/types";
+
 	import { onMount, untrack } from "svelte";
-	import { page } from "$app/stores";
+	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
-	import * as Card from "$lib/components/ui/card";
-	import { Button } from "$lib/components/ui/button";
-	import * as AlertDialog from "$lib/components/ui/alert-dialog";
+	import * as Card from "#lib/components/ui/card/index.ts";
+	import { Button } from "#lib/components/ui/button/index.ts";
+	import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
 	import { Plus, LoaderCircle, Trash2, FileDown } from "@lucide/svelte";
 	import {
 		getUsersApi,
@@ -14,17 +17,20 @@
 		deleteUsersBulkApi,
 		type User,
 		type CreateUserRequest,
-        type UpdateUserRequest,
-	} from "$lib/api/client";
+		type UpdateUserRequest,
+	} from "#lib/api/client.ts";
 	import { toast } from "svelte-sonner";
-	import DataTable from "$lib/components/custom/data-table/data-table.svelte";
-	import DataTableCheckbox from "$lib/components/custom/data-table/table-checkbox-adapter.svelte";
-	import DataTableHeaderCheckbox from "$lib/components/custom/data-table/table-header-checkbox-adapter.svelte";
-	import { TableState } from "$lib/components/custom/data-table/table-state.svelte";
-	import { TableOperations, type CsvFieldConfig } from "$lib/components/custom/data-table/table-operations.svelte";
-	import UserActionsAdapter from "./actions-adapter/+page.svelte";
-	import CsvImportMenu from "$lib/components/custom/csv-import-menu.svelte";
-	import UserFormDialog from "$lib/components/custom/user-form-dialog.svelte";
+	import DataTable from "#lib/components/custom/data-table/data-table.svelte";
+	import DataTableCheckbox from "#lib/components/custom/data-table/table-checkbox-adapter.svelte";
+	import DataTableHeaderCheckbox from "#lib/components/custom/data-table/table-header-checkbox-adapter.svelte";
+	import { TableState } from "#lib/components/custom/data-table/table-state.svelte.ts";
+	import {
+		TableOperations,
+		type CsvFieldConfig,
+	} from "#lib/components/custom/data-table/table-operations.svelte.ts";
+	import UserActionsAdapter from "./actions-adapter.svelte";
+	import CsvImportMenu from "#lib/components/custom/csv-import-menu.svelte";
+	import UserFormDialog from "#lib/components/custom/user-form-dialog.svelte";
 
 	// Page configuration key for localStorage
 	const PAGE_KEY = "users";
@@ -50,7 +56,7 @@
 	// CSV Fields Configuration
 	const csvFields: CsvFieldConfig[] = [
 		{ key: "username", header: "用户名", required: true, maxLength: 100 },
-		{ key: "permissions", header: "权限" }
+		{ key: "permissions", header: "权限" },
 	];
 
 	// Initialize Table Operations
@@ -60,23 +66,11 @@
 		exportName: "用户导出",
 		apis: {
 			list: getUsersApi,
-			// Bulk create is not explicitly defined in users page config previously, but TableOperations supports it if API is provided.
-            // Since original page-config didn't have createBulk, we might omit it or check if client has it.
-            // checking client.ts... createUsersBulkApi?
-            // The previous config had `deleteBulk: deleteUsersBulkApi`.
-            // It didn't have createBulk. I'll omit createBulk for now to be safe, or just use handleImport for creating one by one?
-            // TableOperations.handleImport uses apis.createBulk.
-            // If I want CSV import to work, I need a bulk create API or modify handleImport.
-            // Wait, previous config had: `apis: { ..., deleteBulk: deleteUsersBulkApi }`. It didn't have createBulk.
-            // So CSV import might not have worked for creation? Or it fell back to something?
-            // Looking at TableOperations.handleImport: `if (!apis.createBulk) { console.warn... return; }`
-            // So import likely wasn't enabled/working for users if createBulk wasn't there.
-            // But I'll leave it as is.
 			deleteBulk: (ids) => deleteUsersBulkApi(ids.map(Number)),
 		},
 		templateData: [
 			{ username: "user1", permissions: "users:read" },
-			{ username: "admin", permissions: "*" }
+			{ username: "admin", permissions: "*" },
 		],
 	});
 
@@ -100,7 +94,7 @@
 			headerComponent: DataTableHeaderCheckbox,
 			headerClass: "w-[60px]",
 			class: "w-[60px]",
-			sticky: "left",
+			sticky: "left" as const,
 		},
 		{
 			key: "username",
@@ -117,7 +111,7 @@
 			},
 			sortable: true,
 		},
-        {
+		{
 			key: "updated_at",
 			title: "更新时间",
 			value: (v: User) => {
@@ -131,9 +125,9 @@
 			title: "操作",
 			sortable: false,
 			renderComponent: UserActionsAdapter,
-			sticky: "right",
-            class: "w-[120px]",
-            headerClass: "w-[120px]",
+			sticky: "right" as const,
+			class: "w-[120px]",
+			headerClass: "w-[120px]",
 		},
 	];
 
@@ -157,13 +151,8 @@
 
 	async function handleSave(data: CreateUserRequest | UpdateUserRequest) {
 		isSaving = true;
-        
-        // Logic from page-config.ts: handle permissions string splitting
-        const req = { ...data } as any;
-        if (typeof req.permissions === 'string') {
-            req.permissions = req.permissions.split(',').map((p: string) => p.trim());
-        }
 
+		const req = data;
 		try {
 			if (editingUser) {
 				await updateUserApi(editingUser.id, req as UpdateUserRequest);
@@ -176,17 +165,17 @@
 			tableState.load();
 		} catch (error) {
 			console.error(error);
-			toast.error("保存失败: " + (error as any).message);
+			toast.error("保存失败: " + (error instanceof Error ? error.message : String(error)));
 		} finally {
 			isSaving = false;
 		}
 	}
 
 	function openDeleteDialog(user: User) {
-        if (user.username === 'admin' || user.id === 1) {
-            toast.warning("无法删除根用户");
-            return;
-        }
+		if (user.username === "admin" || user.id === 1) {
+			toast.warning("无法删除根用户");
+			return;
+		}
 		userToDelete = user;
 		isDeleteDialogOpen = true;
 	}
@@ -201,34 +190,34 @@
 			tableState.load();
 		} catch (error) {
 			console.error(error);
-			toast.error("删除失败: " + (error as any).message);
+			toast.error("删除失败: " + (error instanceof Error ? error.message : String(error)));
 		} finally {
 			isDeleting = false;
 		}
 	}
-    
-    // Custom wrapper for bulk delete to protect root user
-    async function handleBulkDeleteWrapper() {
-        const selectedIds = tableState.selected;
-        // Check if root user is selected (assuming id 1 is root)
-        if (selectedIds.includes("1") || selectedIds.includes(1 as any)) {
-             toast.warning("选中的用户中包含根用户，无法删除");
-             return;
-        }
-        
-        // Also check by username if possible, but we might only have IDs in selected.
-        // To be safe, we can check against loaded data
-        const rootUserInSelection = tableState.data.find(u => 
-            (u.username === 'admin' || u.id === 1) && selectedIds.includes(String(u.id))
-        );
-        
-        if (rootUserInSelection) {
-             toast.warning("选中的用户中包含根用户(admin)，无法删除");
-             return;
-        }
 
-        tableOps.handleBulkDelete();
-    }
+	// Custom wrapper for bulk delete to protect root user
+	async function handleBulkDeleteWrapper() {
+		const selectedIds = tableState.selected;
+		// Check if root user is selected (assuming id 1 is root)
+		if (selectedIds.includes(1)) {
+			toast.warning("选中的用户中包含根用户，无法删除");
+			return;
+		}
+
+		// Also check by username if possible, but we might only have IDs in selected.
+		// To be safe, we can check against loaded data
+		const rootUserInSelection = tableState.data.find(
+			(u) => (u.username === "admin" || u.id === 1) && selectedIds.includes(u.id),
+		);
+
+		if (rootUserInSelection) {
+			toast.warning("选中的用户中包含根用户(admin)，无法删除");
+			return;
+		}
+
+		tableOps.handleBulkDelete();
+	}
 
 	onMount(async () => {
 		// Initial load
@@ -238,7 +227,7 @@
 	// Sync dialog state to URL (watch dialog state changes)
 	$effect(() => {
 		// Use untrack to read current URL without creating dependency
-		const currentAction = untrack(() => $page.url.searchParams.get("action"));
+		const currentAction = untrack(() => page.url.searchParams.get("action"));
 		const shouldHaveAction = isDialogOpen;
 		const hasAction = currentAction === "create";
 
@@ -246,11 +235,17 @@
 		if (shouldHaveAction && !hasAction) {
 			const url = new URL(window.location.href);
 			url.searchParams.set("action", "create");
-			goto(url.toString(), { replaceState: true, noScroll: true, keepFocus: true });
+			goto(resolve((url.pathname + url.search + url.hash) as RouteId), {
+				replace: true,
+				shallow: true,
+			});
 		} else if (!shouldHaveAction && hasAction) {
 			const url = new URL(window.location.href);
 			url.searchParams.delete("action");
-			goto(url.toString(), { replaceState: true, noScroll: true, keepFocus: true });
+			goto(resolve((url.pathname + url.search + url.hash) as RouteId), {
+				replace: true,
+				shallow: true,
+			});
 		}
 	});
 
@@ -287,20 +282,19 @@
 			<h1 class="text-2xl font-bold tracking-tight">用户管理</h1>
 			<p class="text-muted-foreground">管理系统用户，包括创建、更新和删除用户</p>
 		</div>
-        
-        <div class="flex items-center gap-2">  
-            <Button onclick={openCreateDialog}>
+
+		<div class="flex items-center gap-2">
+			<Button onclick={openCreateDialog}>
 				<Plus class="mr-2 h-4 w-4" />
 				新增用户
 			</Button>
-            <CsvImportMenu 
-                templateData={tableOps.templateData} 
-                onImport={(data) => tableOps.handleImport(data)} 
-                onExportAll={() => tableOps.handleExportAll()}
-            />
-        </div>
+			<CsvImportMenu
+				templateData={tableOps.templateData}
+				onExportAll={() => tableOps.handleExportAll()}
+			/>
+		</div>
 	</div>
-    
+
 	<Card.Root>
 		<Card.Content class="p-4">
 			<DataTable
@@ -333,11 +327,7 @@
 								<FileDown class="mr-2 h-4 w-4" />
 								导出选中 ({tableState.selected.length})
 							</Button>
-							<Button
-								variant="destructive"
-								size="sm"
-								onclick={handleBulkDeleteWrapper}
-							>
+							<Button variant="destructive" size="sm" onclick={handleBulkDeleteWrapper}>
 								<Trash2 class="mr-2 h-4 w-4" />
 								批量删除 ({tableState.selected.length})
 							</Button>
@@ -395,7 +385,11 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>取消</AlertDialog.Cancel>
-			<Button variant="destructive" onclick={() => tableOps.handleBulkDelete()} disabled={tableOps.isBulkDeleting}>
+			<Button
+				variant="destructive"
+				onclick={() => tableOps.handleBulkDelete()}
+				disabled={tableOps.isBulkDeleting}
+			>
 				{#if tableOps.isBulkDeleting}
 					<LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
 					删除中...

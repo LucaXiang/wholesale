@@ -1,6 +1,6 @@
-import CustomerGroupFormDialog from '$lib/components/custom/customer-group-form-dialog.svelte';
-import CustomerGroupColorCell from './customer-group-color-cell.svelte';
-import CustomerGroupActionsAdapter from './actions-adapter/+page.svelte';
+import CustomerGroupFormDialog from "#lib/components/custom/customer-group-form-dialog.svelte";
+import CustomerGroupColorCell from "./customer-group-color-cell.svelte";
+import CustomerGroupActionsAdapter from "./actions-adapter.svelte";
 import {
 	getCustomerGroupsApi,
 	createCustomerGroupApi,
@@ -9,14 +9,14 @@ import {
 	createCustomerGroupsBulkApi,
 	deleteCustomerGroupsBulkApi,
 	type CustomerGroup,
-	type CreateCustomerGroupRequest
-} from '$lib/api/client';
-import type { CrudPageConfig } from '$lib/types/crud-page';
+	type CreateCustomerGroupRequest,
+} from "#lib/api/client.ts";
+import type { CrudPageConfig } from "#lib/types/crud-page.ts";
 
 export const customerGroupsConfig: CrudPageConfig<CustomerGroup, CreateCustomerGroupRequest> = {
-	pageKey: 'customer_groups',
-	title: '客户组',
-	description: '管理客户分组，用于定价规则和客户分类，支持层级结构',
+	pageKey: "customer_groups",
+	title: "客户组",
+	description: "管理客户分组，用于定价规则和客户分类，支持层级结构",
 
 	apis: {
 		list: async (params) => {
@@ -27,9 +27,7 @@ export const customerGroupsConfig: CrudPageConfig<CustomerGroup, CreateCustomerG
 			if (params.search) {
 				const q = params.search.toLowerCase();
 				filtered = filtered.filter(
-					(g) =>
-						g.name.toLowerCase().includes(q) ||
-						g.description?.toLowerCase().includes(q)
+					(g) => g.name.toLowerCase().includes(q) || g.description?.toLowerCase().includes(q),
 				);
 			}
 
@@ -44,16 +42,12 @@ export const customerGroupsConfig: CrudPageConfig<CustomerGroup, CreateCustomerG
 					if (aVal === bVal) return 0;
 
 					// Handle null/undefined
-					if (aVal === null || aVal === undefined)
-						return params.sortOrder === 1 ? -1 : 1;
-					if (bVal === null || bVal === undefined)
-						return params.sortOrder === 1 ? 1 : -1;
+					if (aVal === null || aVal === undefined) return params.sortOrder === 1 ? -1 : 1;
+					if (bVal === null || bVal === undefined) return params.sortOrder === 1 ? 1 : -1;
 
 					// String comparison
-					if (typeof aVal === 'string' && typeof bVal === 'string') {
-						return params.sortOrder === 1
-							? aVal.localeCompare(bVal)
-							: bVal.localeCompare(aVal);
+					if (typeof aVal === "string" && typeof bVal === "string") {
+						return params.sortOrder === 1 ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
 					}
 
 					// Numeric/Boolean comparison
@@ -80,82 +74,82 @@ export const customerGroupsConfig: CrudPageConfig<CustomerGroup, CreateCustomerG
 		update: updateCustomerGroupApi,
 		delete: deleteCustomerGroupApi,
 		createBulk: createCustomerGroupsBulkApi,
-		deleteBulk: (ids) => deleteCustomerGroupsBulkApi(ids.map(Number))
+		deleteBulk: (ids) => deleteCustomerGroupsBulkApi(ids.map(Number)),
 	},
 
 	csvFields: [
-		{ key: 'name', header: '组名称', required: true },
-		{ key: 'description', header: '描述' },
-		{ key: 'parent_group_id', header: '父组ID', type: 'number' },
-		{ key: 'color', header: '颜色' }
+		{ key: "name", header: "组名称", required: true },
+		{ key: "description", header: "描述" },
+		{ key: "parent_group_id", header: "父组ID", type: "number" },
+		{ key: "color", header: "颜色" },
 	],
 
 	columns: [
 		{
-			key: 'name',
-			title: '组名称',
+			key: "name",
+			title: "组名称",
 			value: (v) => v.name,
 			sortable: true,
-			class: 'w-[200px] font-medium',
-			headerClass: 'w-[200px]'
+			class: "w-[200px] font-medium",
+			headerClass: "w-[200px]",
 		},
 		{
-			key: 'description',
-			title: '描述',
-			value: (v) => v.description || '-',
+			key: "description",
+			title: "描述",
+			value: (v) => v.description || "-",
 			sortable: true,
-			class: 'w-[300px]',
-			headerClass: 'w-[300px]'
+			class: "w-[300px]",
+			headerClass: "w-[300px]",
 		},
 		{
-			key: 'parent_group_id',
-			title: '父组ID',
-			value: (v) => (v.parent_group_id ? `#${v.parent_group_id}` : '顶级组'),
+			key: "parent_group_id",
+			title: "父组ID",
+			value: (v) => (v.parent_group_id ? `#${v.parent_group_id}` : "顶级组"),
 			sortable: true,
-			class: 'w-[120px]',
-			headerClass: 'w-[120px]'
+			class: "w-[120px]",
+			headerClass: "w-[120px]",
 		},
 		{
-			key: 'color',
-			title: '颜色',
+			key: "color",
+			title: "颜色",
 			sortable: false,
 			renderComponent: CustomerGroupColorCell,
-			class: 'w-[150px]',
-			headerClass: 'w-[150px]'
+			class: "w-[150px]",
+			headerClass: "w-[150px]",
 		},
 		{
-			key: 'is_active',
-			title: '状态',
-			value: (v) => (v.is_active ? '启用' : '禁用'),
+			key: "is_active",
+			title: "状态",
+			value: (v) => (v.is_active ? "启用" : "禁用"),
 			sortable: true,
-			class: 'w-[100px]',
-			headerClass: 'w-[100px]'
+			class: "w-[100px]",
+			headerClass: "w-[100px]",
 		},
 		{
-			key: 'created_at',
-			title: '创建时间',
+			key: "created_at",
+			title: "创建时间",
 			value: (v) => {
-				if (!v.created_at) return '-';
-				return new Date(v.created_at).toLocaleString('zh-CN');
+				if (!v.created_at) return "-";
+				return new Date(v.created_at).toLocaleString("zh-CN");
 			},
 			sortable: true,
-			class: 'w-[180px]',
-			headerClass: 'w-[180px]'
+			class: "w-[180px]",
+			headerClass: "w-[180px]",
 		},
 		{
-			key: 'actions',
-			title: '操作',
+			key: "actions",
+			title: "操作",
 			sortable: false,
 			renderComponent: CustomerGroupActionsAdapter,
-			sticky: 'right',
-			class: 'w-[100px]',
-			headerClass: 'w-[100px]'
-		}
+			sticky: "right",
+			class: "w-[100px]",
+			headerClass: "w-[100px]",
+		},
 	],
 
 	formComponent: CustomerGroupFormDialog,
 
 	deleteConfirmMessage: (group) => {
 		return `确定要删除客户组 "${group.name}" 吗？\n\n此操作将影响：\n- 关联的客户将失去组归属\n- 相关的定价规则可能失效\n- 子组将变为顶级组\n\n此操作无法撤销！`;
-	}
+	},
 };

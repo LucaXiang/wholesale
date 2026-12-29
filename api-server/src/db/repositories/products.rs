@@ -124,7 +124,16 @@ impl ProductRepository {
         sort_by: Option<String>,
         sort_order: Option<i32>,
     ) -> Result<(Vec<ProductWithRelations>, i64), sqlx::Error> {
-        let searchable_columns = ["p.name", "p.sku", "p.description"];
+        let searchable_columns = [
+            "p.name",
+            "p.name_es",
+            "p.sku",
+            "p.barcode",
+            "p.description",
+            "p.product_id::text",
+            "s.name",
+            "c.name",
+        ];
 
         let mut query_builder = QueryBuilder::new(
             r#"
@@ -153,42 +162,56 @@ impl ProductRepository {
         );
 
         // Apply search filters
-        if let Some(s) = search {
-            if !s.is_empty() {
-                let key = search_key.unwrap_or_else(|| "all".to_string());
-                let term = format!("%{}%", s);
+        if let Some(s) = search
+            && !s.is_empty()
+        {
+            let key = search_key.unwrap_or_else(|| "all".to_string());
+            let term = format!("%{}%", s);
 
-                if key == "all" {
-                    // Search across all columns
-                    query_builder.push(" AND (");
-                    count_builder.push(" AND (");
+            if key == "id" {
+                let id = s.parse::<i64>().unwrap_or(-1);
+                query_builder.push(" AND p.id = ").push_bind(id);
+                count_builder.push(" AND p.id = ").push_bind(id);
+            } else if key == "all" {
+                // Search across all columns
+                query_builder.push(" AND (");
+                count_builder.push(" AND (");
 
-                    for (i, col) in searchable_columns.iter().enumerate() {
-                        if i > 0 {
-                            query_builder.push(" OR ");
-                            count_builder.push(" OR ");
-                        }
-                        query_builder.push(format!("{} ILIKE ", col));
-                        query_builder.push_bind(term.clone());
-                        count_builder.push(format!("{} ILIKE ", col));
-                        count_builder.push_bind(term.clone());
+                for (i, col) in searchable_columns.iter().enumerate() {
+                    if i > 0 {
+                        query_builder.push(" OR ");
+                        count_builder.push(" OR ");
                     }
-
-                    query_builder.push(")");
-                    count_builder.push(")");
-                } else {
-                    // Search specific column
-                    let col = if searchable_columns.contains(&key.as_str()) {
-                        key.as_str()
-                    } else {
-                        searchable_columns[0]
-                    };
-
-                    query_builder.push(format!(" AND {} ILIKE ", col));
+                    query_builder.push(format!("{} ILIKE ", col));
                     query_builder.push_bind(term.clone());
-                    count_builder.push(format!(" AND {} ILIKE ", col));
-                    count_builder.push_bind(term);
+                    count_builder.push(format!("{} ILIKE ", col));
+                    count_builder.push_bind(term.clone());
                 }
+
+                query_builder.push(")");
+                count_builder.push(")");
+            } else {
+                // Search specific column
+                let col = match key.as_str() {
+                    "sku" => "p.sku",
+                    "name_es" => "p.name_es",
+                    "barcode" => "p.barcode",
+                    "product_id" => "p.product_id::text",
+                    "supplier_name" => "s.name",
+                    "category_name" => "c.name",
+                    "description" => "p.description",
+                    "price" => "p.price::text",
+                    "cost_price" => "p.cost_price::text",
+                    "created_at" => "p.created_at::text",
+                    "stock_quantity" => "p.stock_quantity::text",
+                    "base_unit" => "p.base_unit",
+                    _ => "p.name",
+                };
+
+                query_builder.push(format!(" AND {} ILIKE ", col));
+                query_builder.push_bind(term.clone());
+                count_builder.push(format!(" AND {} ILIKE ", col));
+                count_builder.push_bind(term);
             }
         }
 
@@ -205,6 +228,7 @@ impl ProductRepository {
                 "category_name" => "c.name",
                 "supplier_name" => "s.name",
                 "price" => "p.price",
+                "cost_price" => "p.cost_price",
                 "stock_quantity" => "p.stock_quantity",
                 "created_at" => "p.created_at",
                 _ => "p.created_at",
@@ -222,6 +246,7 @@ impl ProductRepository {
             query_builder.push(" ORDER BY p.created_at DESC");
         }
 
+        query_builder.push(", p.id DESC");
         if page > 0 && page_size > 0 {
             let offset = (page - 1) * page_size;
             query_builder.push(" LIMIT ");
@@ -239,12 +264,29 @@ impl ProductRepository {
         Ok((items, total))
     }
 
+    async fn create_base_units(
+        tx: &mut sqlx::PgConnection,
+        ids: &[i64],
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO product_units
+            (product_id,unit_name,barcode,conversion_factor,is_default,description)
+            SELECT id, base_unit, barcode, 1, TRUE, '默认基础单位'
+            FROM products WHERE id=ANY($1)",
+        )
+        .bind(ids)
+        .execute(tx)
+        .await?;
+        Ok(())
+    }
+
     /// Create new product
     pub async fn create(
         pool: &PgPool,
         args: ProductCreateArgs<'_>,
     ) -> Result<Product, sqlx::Error> {
-        sqlx::query_as!(
+        let mut tx = pool.begin().await?;
+        let product=sqlx::query_as!(
             Product,
             r#"
             INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit, name_es, cost_price)
@@ -266,8 +308,10 @@ impl ProductRepository {
             args.name_es,
             args.cost_price
         )
-        .fetch_one(pool)
-        .await
+        .fetch_one(&mut *tx).await?;
+        Self::create_base_units(&mut tx, &[product.id]).await?;
+        tx.commit().await?;
+        Ok(product)
     }
 
     /// Bulk create products
@@ -276,7 +320,7 @@ impl ProductRepository {
         products: Vec<ProductCreateArgs<'_>>,
     ) -> Result<Vec<Product>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit, name_es, cost_price) "
+            "INSERT INTO products (supplier_id, name, sku, description, tax_rate, price, stock_quantity, category_id, sub_category, product_id, barcode, base_unit, name_es, cost_price) ",
         );
 
         query_builder.push_values(products, |mut b, product| {
@@ -298,10 +342,15 @@ impl ProductRepository {
 
         query_builder.push(" RETURNING *");
 
-        query_builder
+        let mut tx = pool.begin().await?;
+        let rows = query_builder
             .build_query_as::<Product>()
-            .fetch_all(pool)
-            .await
+            .fetch_all(&mut *tx)
+            .await?;
+        let ids = rows.iter().map(|p| p.id).collect::<Vec<_>>();
+        Self::create_base_units(&mut tx, &ids).await?;
+        tx.commit().await?;
+        Ok(rows)
     }
 
     /// Update product
@@ -310,7 +359,13 @@ impl ProductRepository {
         id: i64,
         args: ProductUpdateArgs<'_>,
     ) -> Result<Product, sqlx::Error> {
-        sqlx::query_as!(
+        let mut tx = pool.begin().await?;
+        let previous: String =
+            sqlx::query_scalar("SELECT base_unit FROM products WHERE id=$1 FOR UPDATE")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        let product=sqlx::query_as!(
             Product,
             r#"
             UPDATE products
@@ -325,7 +380,7 @@ impl ProductRepository {
                 barcode = COALESCE($10, barcode),
                 base_unit = COALESCE($11, base_unit),
                 name_es = COALESCE($12, name_es),
-                cost_price = COALESCE($13, cost_price)
+                cost_price = CASE WHEN NOT EXISTS (SELECT 1 FROM inventory_records WHERE product_id = products.id) THEN COALESCE($13, cost_price) ELSE cost_price END
             WHERE id = $1
             RETURNING *
             "#,
@@ -343,41 +398,21 @@ impl ProductRepository {
             args.name_es,
             args.cost_price
         )
-        .fetch_one(pool)
-        .await
-    }
-
-    /// Update stock quantity
-    pub async fn update_stock(
-        pool: &PgPool,
-        id: i64,
-        quantity_delta: i32,
-    ) -> Result<Product, sqlx::Error> {
-        Self::update_stock_tx(pool, id, quantity_delta).await
-    }
-
-    /// Update stock quantity (transaction-aware version)
-    pub async fn update_stock_tx<'a, E>(
-        executor: E,
-        id: i64,
-        quantity_delta: i32,
-    ) -> Result<Product, sqlx::Error>
-    where
-        E: sqlx::Executor<'a, Database = sqlx::Postgres>,
-    {
-        sqlx::query_as!(
-            Product,
-            r#"
-            UPDATE products
-            SET stock_quantity = stock_quantity + $2
-            WHERE id = $1
-            RETURNING *
-            "#,
-            id,
-            quantity_delta
-        )
-        .fetch_one(executor)
-        .await
+        .fetch_one(&mut *tx).await?;
+        if product.base_unit != previous || args.barcode.is_some() {
+            sqlx::query(
+                "UPDATE product_units SET unit_name=$1,barcode=$2
+                WHERE product_id=$3 AND unit_name=$4 AND conversion_factor=1",
+            )
+            .bind(&product.base_unit)
+            .bind(&product.barcode)
+            .bind(id)
+            .bind(previous)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(product)
     }
 }
 

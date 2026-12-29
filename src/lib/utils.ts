@@ -12,18 +12,12 @@ export type WithoutChildren<T> = T extends { children?: any } ? Omit<T, "childre
 export type WithoutChildrenOrChild<T> = WithoutChildren<WithoutChild<T>>;
 export type WithElementRef<T, U extends HTMLElement = HTMLElement> = T & { ref?: U | null };
 
-/**
- * Format a number as currency (EUR)
- * @param amount The amount to format
- * @returns Formatted currency string
- */
+const euro = new Intl.NumberFormat("de-DE", {
+	style: "currency",
+	currency: "EUR",
+});
+
 export function formatCurrency(amount: number | string | null | undefined): string {
-    if (amount === null || amount === undefined) return '€0.00';
-    const value = typeof amount === 'string' ? parseFloat(amount) : amount;
-    if (isNaN(value)) return '€0.00';
-    
-    return new Intl.NumberFormat('de-DE', {
-        style: 'currency',
-        currency: 'EUR',
-    }).format(value);
+	if (amount == null || amount === "" || !Number.isFinite(Number(amount))) return "—";
+	return euro.format(amount as number | Intl.StringNumericLiteral);
 }

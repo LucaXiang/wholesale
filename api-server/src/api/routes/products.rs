@@ -1,18 +1,17 @@
 use crate::api::error::ApiError;
 use crate::api::middleware::auth::check_permission;
+use crate::db::repositories::ProductRepository;
 use crate::db::repositories::products::{ProductCreateArgs, ProductUpdateArgs};
-use crate::db::repositories::{ProductRepository, ProductUnitRepository, ProductUnitCreateArgs, ProductUnitUpdateArgs};
 use crate::dto::{
     BulkCreateProductRequest, Claims, CreateProductRequest, DeleteProductsRequest,
     PaginatedProductWithRelationsResponse, ProductListRequest, ProductResponse,
     ProductWithRelationsResponse, UpdateProductRequest,
 };
 use axum::{
-    extract::{Path, Query, State},
     Extension, Json,
+    extract::{Path, Query, State},
 };
 use sqlx::PgPool;
-use rust_decimal::Decimal;
 
 /// GET /api/products - Get all products with pagination and search (optimized with JOIN)
 pub async fn list_products(
@@ -22,8 +21,7 @@ pub async fn list_products(
 ) -> Result<Json<PaginatedProductWithRelationsResponse>, ApiError> {
     check_permission(&claims, "products:read")?;
 
-    let page = query.page.unwrap_or(1);
-    let page_size = query.page_size.unwrap_or(10);
+    let (page, page_size) = super::pagination(query.page, query.page_size, 10)?;
 
     // Use optimized query with JOIN to get supplier and category names
     let (products, total) = ProductRepository::find_with_filter_and_relations(
@@ -38,7 +36,7 @@ pub async fn list_products(
     .await?;
 
     let items: Vec<ProductWithRelationsResponse> = products.into_iter().map(Into::into).collect();
-    let total_pages = (total as f64 / page_size as f64).ceil() as i64;
+    let total_pages = (total + page_size - 1) / page_size;
 
     Ok(Json(PaginatedProductWithRelationsResponse {
         items,
@@ -100,29 +98,13 @@ pub async fn create_product(
         category_id: payload.category_id,
         sub_category: payload.sub_category.as_deref(),
         product_id: payload.product_id,
-        barcode: payload.barcode.as_deref(),
+        barcode: payload.barcode.as_deref().filter(|v| !v.is_empty()),
         base_unit: &payload.base_unit,
         name_es: payload.name_es.as_deref(),
         cost_price: payload.cost_price,
     };
 
     let product = ProductRepository::create(&pool, args).await?;
-
-    // Automatically create default product unit
-    let default_unit_args = ProductUnitCreateArgs {
-        product_id: product.id,
-        unit_name: &payload.base_unit,
-        barcode: payload.barcode.as_deref(),
-        conversion_factor: Decimal::ONE,
-        level: 0,
-        description: Some("默认基础单位"),
-        price_multiplier: Some(Decimal::ONE),
-        is_purchasable: Some(true),
-        is_salable: Some(true),
-        is_default: Some(true),
-    };
-
-    ProductUnitRepository::create(&pool, default_unit_args).await?;
 
     Ok(Json(product.into()))
 }
@@ -195,7 +177,7 @@ pub async fn create_products_bulk(
             category_id: item.category_id,
             sub_category: item.sub_category.as_deref(),
             product_id: item.product_id,
-            barcode: item.barcode.as_deref(),
+            barcode: item.barcode.as_deref().filter(|v| !v.is_empty()),
             base_unit: &item.base_unit,
             name_es: item.name_es.as_deref(),
             cost_price: item.cost_price,
@@ -204,23 +186,6 @@ pub async fn create_products_bulk(
 
     // Create all products in bulk
     let products = ProductRepository::create_bulk(&pool, args_list).await?;
-
-    // Automatically create default product units for each product
-    for (product, item) in products.iter().zip(payload.items.iter()) {
-        let default_unit_args = ProductUnitCreateArgs {
-            product_id: product.id,
-            unit_name: &item.base_unit,
-            barcode: item.barcode.as_deref(),
-            conversion_factor: Decimal::ONE,
-            level: 0,
-            description: Some("默认基础单位"),
-            price_multiplier: Some(Decimal::ONE),
-            is_purchasable: Some(true),
-            is_salable: Some(true),
-            is_default: Some(true),
-        };
-        ProductUnitRepository::create(&pool, default_unit_args).await?;
-    }
 
     let responses: Vec<ProductResponse> = products.into_iter().map(Into::into).collect();
 
@@ -237,12 +202,12 @@ pub async fn update_product(
     check_permission(&claims, "products:update")?;
 
     // Validate tax rate if provided
-    if let Some(tax_rate) = payload.tax_rate {
-        if !(0..=100).contains(&tax_rate) {
-            return Err(ApiError::BadRequest(
-                "Tax rate must be between 0 and 100".to_string(),
-            ));
-        }
+    if let Some(tax_rate) = payload.tax_rate
+        && !(0..=100).contains(&tax_rate)
+    {
+        return Err(ApiError::BadRequest(
+            "Tax rate must be between 0 and 100".to_string(),
+        ));
     }
 
     let args = ProductUpdateArgs {
@@ -254,7 +219,7 @@ pub async fn update_product(
         category_id: payload.category_id,
         sub_category: payload.sub_category.as_deref(),
         product_id: payload.product_id,
-        barcode: payload.barcode.as_deref(),
+        barcode: payload.barcode.as_deref().filter(|v| !v.is_empty()),
         base_unit: payload.base_unit.as_deref(),
         name_es: payload.name_es.as_deref(),
         cost_price: payload.cost_price,
@@ -267,26 +232,6 @@ pub async fn update_product(
             sqlx::Error::RowNotFound => ApiError::NotFound(format!("Product {} not found", id)),
             _ => ApiError::from(e),
         })?;
-
-    // If base_unit changed, update the default product unit
-    if let Some(new_base_unit) = payload.base_unit.as_deref() {
-        // Find the default product unit
-        if let Ok(Some(default_unit)) = ProductUnitRepository::find_default_by_product_id(&pool, id).await {
-            let update_args = ProductUnitUpdateArgs {
-                unit_name: Some(new_base_unit),
-                barcode: None,
-                conversion_factor: None,
-                level: None,
-                description: None,
-                price_multiplier: None,
-                is_purchasable: None,
-                is_salable: None,
-                is_default: None,
-                is_active: None,
-            };
-            ProductUnitRepository::update(&pool, default_unit.id, update_args).await?;
-        }
-    }
 
     Ok(Json(product.into()))
 }

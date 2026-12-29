@@ -3,7 +3,8 @@
  * 用于在不同包装单位之间进行数量和价格转换
  */
 
-import type { ProductUnit } from '$lib/api/client';
+import { formatCurrency } from "#lib/utils.ts";
+import type { ProductUnit } from "#lib/api/client.ts";
 
 /**
  * 将指定单位的数量转换为基本单位数量
@@ -35,7 +36,7 @@ export function fromBaseUnit(baseQuantity: number, unit: ProductUnit): number {
 export function convertQuantity(
 	quantity: number,
 	fromUnit: ProductUnit,
-	toUnit: ProductUnit
+	toUnit: ProductUnit,
 ): number {
 	// 先转为基本单位，再转为目标单位
 	const baseQuantity = toBaseUnit(quantity, fromUnit);
@@ -64,7 +65,7 @@ export function calculateUnitPrice(baseUnitPrice: number, unit: ProductUnit): nu
 export function calculateTotalPrice(
 	quantity: number,
 	baseUnitPrice: number,
-	unit: ProductUnit
+	unit: ProductUnit,
 ): number {
 	const unitPrice = calculateUnitPrice(baseUnitPrice, unit);
 	return quantity * unitPrice;
@@ -80,14 +81,14 @@ export function calculateTotalPrice(
 export function formatUnitDisplay(
 	quantity: number,
 	unit: ProductUnit,
-	showConversion: boolean = false
+	showConversion: boolean = false,
 ): string {
 	if (!showConversion || unit.level === 0) {
 		return `${quantity}${unit.unit_name}`;
 	}
 
 	const baseQuantity = toBaseUnit(quantity, unit);
-	return `${quantity}${unit.unit_name} (${baseQuantity}${unit.description ? ' ' + unit.description : ''})`;
+	return `${quantity}${unit.unit_name} (${baseQuantity}${unit.description ? " " + unit.description : ""})`;
 }
 
 /**
@@ -95,20 +96,20 @@ export function formatUnitDisplay(
  * @param baseUnitPrice 基本单位价格
  * @param unit 单位信息
  * @param baseUnitName 基本单位名称（可选）
- * @returns 格式化后的价格字符串，如 "¥100.00/盒"
+ * @returns 格式化后的价格字符串，如 "100,00 €/盒"
  */
 export function formatPriceDisplay(
 	baseUnitPrice: number,
 	unit: ProductUnit,
-	baseUnitName?: string
+	baseUnitName?: string,
 ): string {
 	const unitPrice = calculateUnitPrice(baseUnitPrice, unit);
-	let priceStr = `¥${unitPrice.toFixed(2)}/${unit.unit_name}`;
+	let priceStr = `${formatCurrency(unitPrice)}/${unit.unit_name}`;
 
 	// 如果不是基本单位且提供了基本单位名称，显示换算
 	if (unit.level > 0 && baseUnitName) {
 		const perBaseUnit = unitPrice / parseFloat(unit.conversion_factor.toString());
-		priceStr += ` (¥${perBaseUnit.toFixed(2)}/${baseUnitName})`;
+		priceStr += ` (${formatCurrency(perBaseUnit)}/${baseUnitName})`;
 	}
 
 	return priceStr;
@@ -183,7 +184,7 @@ export function hasConversionPrecisionLoss(
 	quantity: number,
 	fromUnit: ProductUnit,
 	toUnit: ProductUnit,
-	tolerance: number = 0.0001
+	tolerance: number = 0.0001,
 ): boolean {
 	const converted = convertQuantity(quantity, fromUnit, toUnit);
 	const backConverted = convertQuantity(converted, toUnit, fromUnit);

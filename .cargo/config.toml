@@ -1,0 +1,4 @@
+[env]
+# 空库首次启动前，查询只能依赖随仓库提交的 .sqlx 元数据。
+# cargo sqlx prepare 会显式启用在线检查，环境变量也可覆盖此默认值。
+SQLX_OFFLINE = "true"

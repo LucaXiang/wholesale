@@ -1,7 +1,7 @@
 use axum::{
+    Json,
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
 };
 use serde_json::json;
 use thiserror::Error;
@@ -64,9 +64,9 @@ impl ApiError {
                         // Check for constraint violations, etc.
                         if let Some(code) = db_err.code() {
                             match code.as_ref() {
-                                "23505" => StatusCode::CONFLICT, // Unique violation
+                                "23505" => StatusCode::CONFLICT,    // Unique violation
                                 "23503" => StatusCode::BAD_REQUEST, // Foreign key violation
-                                "23514" => StatusCode::BAD_REQUEST, // Check violation
+                                "22003" | "22001" | "23514" => StatusCode::BAD_REQUEST, // Check violation
                                 _ => StatusCode::INTERNAL_SERVER_ERROR,
                             }
                         } else {
@@ -126,7 +126,37 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status = self.status_code();
         let error_code = self.error_code();
-        let message = self.to_string();
+        let message = match &self {
+            Self::DatabaseError(sqlx::Error::Database(e))
+                if e.constraint() == Some("booked_movement") =>
+            {
+                "销售流水不可直接修改，请在销售记录办理退货".into()
+            }
+            Self::DatabaseError(sqlx::Error::Database(e))
+                if e.constraint() == Some("inventory_balance") =>
+            {
+                "库存不足，请核对出入库数量".into()
+            }
+            Self::DatabaseError(sqlx::Error::Database(e))
+                if e.constraint() == Some("inventory_unit") =>
+            {
+                "所选单位不可用，请重新选择商品单位".into()
+            }
+            Self::DatabaseError(_) if status == StatusCode::CONFLICT => {
+                "记录已存在，请检查重复字段".into()
+            }
+            Self::DatabaseError(_) if status == StatusCode::BAD_REQUEST => {
+                "数据不符合约束，请检查数量、金额与关联记录".into()
+            }
+            Self::DatabaseError(sqlx::Error::RowNotFound) => "未找到记录".into(),
+            Self::AuthenticationError(_)
+            | Self::AuthError(crate::services::AuthError::InvalidCredentials) => {
+                "账号或密码错误".into()
+            }
+            _ if status == StatusCode::UNAUTHORIZED => "登录已失效，请重新登录".into(),
+            _ if status.is_server_error() => "服务暂时不可用，请稍后重试".into(),
+            _ => self.to_string(),
+        };
 
         // Log the error with appropriate level
         if self.should_log_as_error() {

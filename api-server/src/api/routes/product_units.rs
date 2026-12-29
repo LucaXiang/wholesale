@@ -8,9 +8,9 @@ use crate::dto::product_units::{
     CreateProductUnitRequest, ProductUnitResponse, UpdateProductUnitRequest,
 };
 use axum::{
+    Extension, Json,
     extract::{Path, State},
     http::StatusCode,
-    Extension, Json,
 };
 use sqlx::PgPool;
 
@@ -60,7 +60,7 @@ pub async fn get_product_unit(
         .ok_or(ApiError::NotFound("Product unit not found".to_string()))?;
 
     let tier_prices = TierPriceRepository::find_by_product_unit(&pool, id).await?;
-    
+
     let mut response: ProductUnitResponse = unit.into();
     if !tier_prices.is_empty() {
         response.tier_prices = Some(tier_prices.into_iter().map(|t| t.into()).collect());
@@ -84,7 +84,7 @@ pub async fn get_product_unit_by_barcode(
         ))?;
 
     let tier_prices = TierPriceRepository::find_by_product_unit(&pool, unit.id).await?;
-    
+
     let mut response: ProductUnitResponse = unit.into();
     if !tier_prices.is_empty() {
         response.tier_prices = Some(tier_prices.into_iter().map(|t| t.into()).collect());
@@ -108,7 +108,7 @@ pub async fn get_default_product_unit(
         ))?;
 
     let tier_prices = TierPriceRepository::find_by_product_unit(&pool, unit.id).await?;
-    
+
     let mut response: ProductUnitResponse = unit.into();
     if !tier_prices.is_empty() {
         response.tier_prices = Some(tier_prices.into_iter().map(|t| t.into()).collect());
@@ -125,21 +125,25 @@ pub async fn create_product_unit(
 ) -> Result<(StatusCode, Json<ProductUnitResponse>), ApiError> {
     check_permission(&claims, "products:create")?;
 
-    // Check for duplicate barcode if provided
-    if let Some(ref barcode) = req.barcode {
-        if !barcode.is_empty() {
-            if let Ok(Some(_)) = ProductUnitRepository::find_by_barcode(&pool, barcode).await {
-                return Err(ApiError::Conflict(
-                    "A product unit with this barcode already exists".to_string(),
-                ));
-            }
-        }
-    }
+    let mut tx = pool.begin().await?;
+    let response = create_unit(&mut tx, req).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
 
+async fn create_unit(
+    conn: &mut sqlx::PgConnection,
+    req: CreateProductUnitRequest,
+) -> Result<ProductUnitResponse, ApiError> {
+    if req.is_default == Some(true) || req.unit_name.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "包装单位必须有名称，基础单位随商品自动创建".into(),
+        ));
+    }
     let args = ProductUnitCreateArgs {
         product_id: req.product_id,
         unit_name: &req.unit_name,
-        barcode: req.barcode.as_deref(),
+        barcode: req.barcode.as_deref().filter(|b| !b.trim().is_empty()),
         conversion_factor: req.conversion_factor,
         level: req.level,
         description: req.description.as_deref(),
@@ -149,22 +153,23 @@ pub async fn create_product_unit(
         is_default: req.is_default,
     };
 
-    let unit = ProductUnitRepository::create(&pool, args).await?;
+    let unit = ProductUnitRepository::create(conn, args).await?;
     let mut response: ProductUnitResponse = unit.clone().into();
 
-    if let Some(tiers) = req.tier_prices {
-        if !tiers.is_empty() {
-            let tiers_to_create: Vec<(i32, rust_decimal::Decimal)> = tiers
-                .into_iter()
-                .map(|t| (t.min_quantity, t.price))
-                .collect();
-            
-            let created_tiers = TierPriceRepository::create_batch(&pool, unit.id, tiers_to_create).await?;
-            response.tier_prices = Some(created_tiers.into_iter().map(|t| t.into()).collect());
-        }
+    if let Some(tiers) = req.tier_prices
+        && !tiers.is_empty()
+    {
+        let tiers_to_create: Vec<(i32, rust_decimal::Decimal)> = tiers
+            .into_iter()
+            .map(|t| (t.min_quantity, t.price))
+            .collect();
+
+        let created_tiers =
+            TierPriceRepository::insert_tiers(conn, unit.id, tiers_to_create).await?;
+        response.tier_prices = Some(created_tiers.into_iter().map(|t| t.into()).collect());
     }
 
-    Ok((StatusCode::CREATED, Json(response)))
+    Ok(response)
 }
 
 /// Update a product unit
@@ -176,28 +181,44 @@ pub async fn update_product_unit(
 ) -> Result<Json<ProductUnitResponse>, ApiError> {
     check_permission(&claims, "products:update")?;
 
-    // Check if unit exists
-    let _existing_unit = ProductUnitRepository::find_by_id(&pool, id)
-        .await?
-        .ok_or(ApiError::NotFound("Product unit not found".to_string()))?;
-
-    // Check for duplicate barcode if provided and changed
-    if let Some(ref barcode) = req.barcode {
-        if !barcode.is_empty() {
-            if let Ok(Some(existing)) = ProductUnitRepository::find_by_barcode(&pool, barcode).await
-            {
-                if existing.id != id {
-                    return Err(ApiError::Conflict(
-                        "A product unit with this barcode already exists".to_string(),
-                    ));
-                }
-            }
-        }
+    let mut tx = pool.begin().await?;
+    let existing = sqlx::query_as::<_, crate::db::models::ProductUnit>(
+        "SELECT * FROM product_units WHERE id=$1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if req
+        .is_default
+        .is_some_and(|flag| flag != existing.is_default)
+        || req
+            .unit_name
+            .as_ref()
+            .is_some_and(|name| name.trim().is_empty())
+        || (existing.is_default
+            && (req.is_active == Some(false)
+                || req
+                    .unit_name
+                    .as_ref()
+                    .is_some_and(|name| *name != existing.unit_name)
+                || req
+                    .conversion_factor
+                    .is_some_and(|factor| factor != existing.conversion_factor)
+                || req.level.is_some_and(|level| level != existing.level)
+                || req
+                    .barcode
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .is_some_and(|barcode| Some(barcode) != existing.barcode.as_deref())))
+    {
+        return Err(ApiError::BadRequest(
+            "基础单位名称、条码和换算率由商品维护".into(),
+        ));
     }
 
     let args = ProductUnitUpdateArgs {
         unit_name: req.unit_name.as_deref(),
-        barcode: req.barcode.as_deref(),
+        barcode: req.barcode.as_deref().filter(|b| !b.trim().is_empty()),
         conversion_factor: req.conversion_factor,
         level: req.level,
         description: req.description.as_deref(),
@@ -208,34 +229,36 @@ pub async fn update_product_unit(
         is_active: req.is_active,
     };
 
-    let unit = ProductUnitRepository::update(&pool, id, args).await?;
+    let unit = ProductUnitRepository::update(&mut tx, id, args).await?;
     let mut response: ProductUnitResponse = unit.clone().into();
 
     // Handle tier prices update if provided
     if let Some(tiers) = req.tier_prices {
         // First delete existing tier prices
-        TierPriceRepository::delete_by_product_unit(&pool, id).await?;
-        
+        TierPriceRepository::delete_by_product_unit(&mut tx, id).await?;
+
         // Then create new ones if any
         if !tiers.is_empty() {
             let tiers_to_create: Vec<(i32, rust_decimal::Decimal)> = tiers
                 .into_iter()
                 .map(|t| (t.min_quantity, t.price))
                 .collect();
-            
-            let created_tiers = TierPriceRepository::create_batch(&pool, id, tiers_to_create).await?;
+
+            let created_tiers =
+                TierPriceRepository::insert_tiers(&mut tx, id, tiers_to_create).await?;
             response.tier_prices = Some(created_tiers.into_iter().map(|t| t.into()).collect());
         } else {
             response.tier_prices = Some(Vec::new());
         }
     } else {
         // If not provided in update request, fetch existing ones to include in response
-        let existing_tiers = TierPriceRepository::find_by_product_unit(&pool, id).await?;
+        let existing_tiers = TierPriceRepository::find_by_product_unit(&mut *tx, id).await?;
         if !existing_tiers.is_empty() {
             response.tier_prices = Some(existing_tiers.into_iter().map(|t| t.into()).collect());
         }
     }
 
+    tx.commit().await?;
     Ok(Json(response))
 }
 
@@ -272,40 +295,11 @@ pub async fn batch_create_product_units(
 ) -> Result<(StatusCode, Json<Vec<ProductUnitResponse>>), ApiError> {
     check_permission(&claims, "products:create")?;
 
-    // Validate barcodes are unique
-    let barcodes: Vec<String> = units
-        .iter()
-        .filter_map(|u| u.barcode.clone())
-        .filter(|b| !b.is_empty())
-        .collect();
-
-    if !barcodes.is_empty() {
-        let existing = ProductUnitRepository::find_by_barcode(&pool, &barcodes[0]).await?;
-        if existing.is_some() {
-            return Err(ApiError::Conflict(
-                "One or more barcodes already exist".to_string(),
-            ));
-        }
+    let mut tx = pool.begin().await?;
+    let mut responses = Vec::with_capacity(units.len());
+    for req in units {
+        responses.push(create_unit(&mut tx, req).await?);
     }
-
-    let args: Vec<ProductUnitCreateArgs> = units
-        .iter()
-        .map(|req| ProductUnitCreateArgs {
-            product_id: req.product_id,
-            unit_name: &req.unit_name,
-            barcode: req.barcode.as_deref(),
-            conversion_factor: req.conversion_factor,
-            level: req.level,
-            description: req.description.as_deref(),
-            price_multiplier: req.price_multiplier,
-            is_purchasable: req.is_purchasable,
-            is_salable: req.is_salable,
-            is_default: req.is_default,
-        })
-        .collect();
-
-    let created = ProductUnitRepository::create_bulk(&pool, args).await?;
-    let responses: Vec<ProductUnitResponse> = created.into_iter().map(|u| u.into()).collect();
-
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(responses)))
 }

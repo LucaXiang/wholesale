@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT product_unit_id\n            FROM product_unit_tags\n            WHERE tag_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "product_unit_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "product_unit_tags",
+            "name": "product_unit_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a57caed97b1d479e734430e088ac730ea547183e305f06a30661a0db7a22820e"
+}

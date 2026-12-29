@@ -3,14 +3,14 @@
  * 平台检测和运行环境工具
  */
 
-export type RuntimeEnvironment = 'tauri' | 'browser';
+export type RuntimeEnvironment = "tauri" | "browser";
 
 /**
  * Check if running in Tauri environment
  * 检测是否运行在 Tauri 环境中
  */
 export function isTauri(): boolean {
-	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+	return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 /**
@@ -18,7 +18,7 @@ export function isTauri(): boolean {
  * 获取当前运行环境
  */
 export function getRuntimeEnvironment(): RuntimeEnvironment {
-	return isTauri() ? 'tauri' : 'browser';
+	return isTauri() ? "tauri" : "browser";
 }
 
 /**
@@ -30,17 +30,17 @@ export function isFeatureAvailable(feature: PlatformFeature): boolean {
 
 	switch (feature) {
 		// Native features only available in Tauri
-		case 'file-system':
-		case 'notifications':
-		case 'auto-update':
-		case 'offline-mode':
-		case 'native-dialogs':
-			return env === 'tauri';
+		case "file-system":
+		case "notifications":
+		case "auto-update":
+		case "offline-mode":
+		case "native-dialogs":
+			return env === "tauri";
 
 		// Web features available in both
-		case 'api-access':
-		case 'local-storage':
-		case 'websockets':
+		case "api-access":
+		case "local-storage":
+		case "websockets":
 			return true;
 
 		default:
@@ -53,14 +53,14 @@ export function isFeatureAvailable(feature: PlatformFeature): boolean {
  * 平台功能枚举
  */
 export type PlatformFeature =
-	| 'file-system' // 文件系统访问
-	| 'notifications' // 原生通知
-	| 'auto-update' // 自动更新
-	| 'offline-mode' // 离线模式
-	| 'native-dialogs' // 原生对话框
-	| 'api-access' // API 访问
-	| 'local-storage' // 本地存储
-	| 'websockets'; // WebSocket
+	| "file-system" // 文件系统访问
+	| "notifications" // 原生通知
+	| "auto-update" // 自动更新
+	| "offline-mode" // 离线模式
+	| "native-dialogs" // 原生对话框
+	| "api-access" // API 访问
+	| "local-storage" // 本地存储
+	| "websockets"; // WebSocket
 
 /**
  * Get platform display name
@@ -68,9 +68,9 @@ export type PlatformFeature =
  */
 export function getPlatformName(): string {
 	if (isTauri()) {
-		return '桌面应用';
+		return "桌面应用";
 	}
-	return 'Web 浏览器';
+	return "Web 浏览器";
 }
 
 /**
@@ -95,7 +95,7 @@ export interface PlatformCapabilities {
  */
 export function getPlatformCapabilities(): PlatformCapabilities {
 	const env = getRuntimeEnvironment();
-	const isTauriEnv = env === 'tauri';
+	const isTauriEnv = env === "tauri";
 
 	return {
 		environment: env,

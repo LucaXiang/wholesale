@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    crab_wholsale_lib::run()
+    crab_retail_lib::run()
 }

@@ -1,4 +1,4 @@
-use api_server::{config::Config, ApiServer};
+use api_server::{ApiServer, config::Config};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -9,7 +9,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_env()?;
 
     // Start server
-    let server = ApiServer::start(config).await?;
+    let server = ApiServer::start_with_fallback(config, false).await?;
 
     // Wait for Ctrl+C
     tokio::signal::ctrl_c().await?;

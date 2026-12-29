@@ -1,3 +1,5 @@
-onlyBuiltDependencies:
-  - esbuild
-  - '@tailwindcss/oxide'
+allowBuilds:
+  '@tailwindcss/oxide': true
+# Use the release whose SvelteKit peer is v3.
+overrides:
+  runed: 0.38.0

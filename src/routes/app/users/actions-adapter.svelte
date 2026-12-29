@@ -1,0 +1,22 @@
+<script lang="ts">
+	import UserActions from "./actions.svelte";
+	import ResetPasswordDialog from "#lib/components/custom/reset-password-dialog.svelte";
+	import type { User } from "#lib/api/client.ts";
+
+	type UserWithActions = User & {
+		onEdit: () => void;
+		onDelete: () => void;
+	};
+
+	let { row }: { row: UserWithActions } = $props();
+
+	let isResetPasswordOpen = $state(false);
+</script>
+
+<UserActions
+	onEdit={row.onEdit}
+	onDelete={row.onDelete}
+	onResetPassword={() => (isResetPasswordOpen = true)}
+/>
+
+<ResetPasswordDialog bind:open={isResetPasswordOpen} userId={row.id} username={row.username} />

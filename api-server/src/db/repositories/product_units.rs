@@ -66,10 +66,7 @@ impl ProductUnitRepository {
     }
 
     /// Get unit by ID
-    pub async fn find_by_id(
-        pool: &PgPool,
-        id: i64,
-    ) -> Result<Option<ProductUnit>, sqlx::Error> {
+    pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<ProductUnit>, sqlx::Error> {
         sqlx::query_as!(
             ProductUnit,
             r#"
@@ -163,7 +160,7 @@ impl ProductUnitRepository {
 
     /// Create new product unit
     pub async fn create(
-        pool: &PgPool,
+        pool: &mut sqlx::PgConnection,
         args: ProductUnitCreateArgs<'_>,
     ) -> Result<ProductUnit, sqlx::Error> {
         let price_multiplier = args.price_multiplier.unwrap_or(Decimal::ONE);
@@ -220,7 +217,7 @@ impl ProductUnitRepository {
 
     /// Update product unit
     pub async fn update(
-        pool: &PgPool,
+        pool: &mut sqlx::PgConnection,
         id: i64,
         args: ProductUnitUpdateArgs<'_>,
     ) -> Result<ProductUnit, sqlx::Error> {
@@ -282,19 +279,6 @@ impl ProductUnitRepository {
         .execute(pool)
         .await?;
         Ok(())
-    }
-
-    /// Bulk create product units
-    pub async fn create_bulk(
-        pool: &PgPool,
-        units: Vec<ProductUnitCreateArgs<'_>>,
-    ) -> Result<Vec<ProductUnit>, sqlx::Error> {
-        let mut result = Vec::new();
-        for args in units {
-            let unit = Self::create(pool, args).await?;
-            result.push(unit);
-        }
-        Ok(result)
     }
 }
 

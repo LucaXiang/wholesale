@@ -1,0 +1,96 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT item.unit_id AS \"unit_id!\", c.id AS \"customer_id?\",\n                p.price*u.conversion_factor*u.price_multiplier AS \"base?\",\n                get_tier_price(u.id,item.qty) AS \"tier?\",\n                r.id AS \"rule_id?\", r.name AS \"name?\", r.priority AS \"priority?\",\n                r.modifier_type AS \"kind?: ModifierType\",r.modifier_value AS \"value?\"\n            FROM unnest($1::bigint[],$2::integer[]) WITH ORDINALITY AS item(unit_id,qty,position)\n            LEFT JOIN product_units u ON u.id=item.unit_id AND u.is_active AND u.is_salable\n            LEFT JOIN products p ON p.id=u.product_id AND p.is_active\n            LEFT JOIN customers c ON c.id=$3 AND c.is_active\n            LEFT JOIN LATERAL (\n                SELECT * FROM get_applicable_pricing_rules(c.id,c.customer_group_id,p.id,p.category_id,\n                    ARRAY(SELECT t.id FROM product_unit_tags ut JOIN tags t ON t.id=ut.tag_id\n                        WHERE ut.product_unit_id=u.id AND t.is_active))\n                WHERE c.id IS NOT NULL\n                ORDER BY priority DESC, created_at DESC, id DESC LIMIT 1\n            ) r ON true\n            ORDER BY item.position\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "unit_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "customer_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "customers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "base?",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "tier?",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "rule_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "name?",
+        "type_info": "Varchar",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "priority?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "kind?: ModifierType",
+        "type_info": {
+          "Custom": {
+            "name": "modifier_type_enum",
+            "kind": {
+              "Enum": [
+                "PERCENTAGE",
+                "FIXED_AMOUNT"
+              ]
+            }
+          }
+        },
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "value?",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int4Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "a58664b13012178820c2aa36829ba1d88f96c6ba88117aa27fb21f72dbef426f"
+}

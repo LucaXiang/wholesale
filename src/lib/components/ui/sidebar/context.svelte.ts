@@ -1,4 +1,4 @@
-import { IsMobile } from "$lib/hooks/is-mobile.svelte.js";
+import { IsMobile } from "#lib/hooks/is-mobile.svelte.ts";
 import { getContext, setContext } from "svelte";
 import { SIDEBAR_KEYBOARD_SHORTCUT } from "./constants.js";
 
@@ -53,9 +53,7 @@ class SidebarState {
 	};
 
 	toggle = () => {
-		return this.#isMobile.current
-			? (this.openMobile = !this.openMobile)
-			: this.setOpen(!this.open);
+		return this.#isMobile.current ? (this.openMobile = !this.openMobile) : this.setOpen(!this.open);
 	};
 }
 

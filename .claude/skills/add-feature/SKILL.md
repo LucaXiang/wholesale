@@ -37,7 +37,7 @@ description: 引导开发者完成新功能的完整开发流程,从数据库迁
 
 3. **运行迁移**
    ```bash
-   DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale sqlx migrate run
+   sqlx migrate run  # DATABASE_URL comes from the environment
    ```
 
 4. **验证表结构**

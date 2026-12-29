@@ -7,8 +7,8 @@ use crate::dto::{
     PaginatedCustomerResponse, UpdateCustomerRequest,
 };
 use axum::{
-    extract::{Path, Query, State},
     Extension, Json,
+    extract::{Path, Query, State},
 };
 use sqlx::PgPool;
 
@@ -20,8 +20,7 @@ pub async fn list_customers(
 ) -> Result<Json<PaginatedCustomerResponse>, ApiError> {
     check_permission(&claims, "customers:read")?;
 
-    let page = params.page.unwrap_or(1);
-    let page_size = params.page_size.unwrap_or(10);
+    let (page, page_size) = super::pagination(params.page, params.page_size, 10)?;
 
     let (customers, total) = CustomerRepository::find_with_filter(
         &pool,
@@ -36,7 +35,7 @@ pub async fn list_customers(
 
     let responses: Vec<CustomerResponse> = customers.into_iter().map(Into::into).collect();
     let total_pages = if page_size > 0 {
-        (total as f64 / page_size as f64).ceil() as i64
+        (total + page_size - 1) / page_size
     } else {
         1
     };

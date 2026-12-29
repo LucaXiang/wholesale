@@ -4,12 +4,12 @@ use crate::db::repositories::{
     SearchableRepository, SupplierCreateArgs, SupplierRepository, SupplierUpdateArgs,
 };
 use crate::dto::{
-    BulkCreateSupplierRequest, CreateSupplierRequest, Claims, DeleteSuppliersRequest,
+    BulkCreateSupplierRequest, Claims, CreateSupplierRequest, DeleteSuppliersRequest,
     PaginatedSupplierResponse, SupplierListRequest, SupplierResponse, UpdateSupplierRequest,
 };
 use axum::{
-    extract::{Path, Query, State},
     Extension, Json,
+    extract::{Path, Query, State},
 };
 use sqlx::PgPool;
 
@@ -21,8 +21,7 @@ pub async fn list_suppliers(
 ) -> Result<Json<PaginatedSupplierResponse>, ApiError> {
     check_permission(&claims, "suppliers:read")?;
 
-    let page = params.page.unwrap_or(1);
-    let page_size = params.page_size.unwrap_or(10);
+    let (page, page_size) = super::pagination(params.page, params.page_size, 10)?;
 
     let (suppliers, total) = SupplierRepository::find_with_filter(
         &pool,
@@ -37,7 +36,7 @@ pub async fn list_suppliers(
 
     let responses: Vec<SupplierResponse> = suppliers.into_iter().map(Into::into).collect();
     let total_pages = if page_size > 0 {
-        (total as f64 / page_size as f64).ceil() as i64
+        (total + page_size - 1) / page_size
     } else {
         1
     };

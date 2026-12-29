@@ -1,408 +1,105 @@
-# Crab Wholesale - 批发管理系统
+# 螃蟹零售 · Crab Retail
 
-基于 Tauri + Svelte 5 + Rust Axum + PostgreSQL 的桌面应用程序，提供完整的认证和权限框架。
+面向门店的 Tauri 桌面收银系统。支持条码枪、散件与整箱混卖、会员定价、挂单取单、现金找零、银行卡记账、热敏小票、整单退货和营业日报。商品、客户组、供应商、采购入库、库存成本、阶梯价和报价共用同一套数据。
 
-## 特性
+[收银台](docs/screenshots/pos.png) · [深色模式](docs/screenshots/pos-dark.png) · [收款](docs/screenshots/payment.png) · [营业日报](docs/screenshots/sales.png) · [热敏打印机接入](docs/PRINTING.md) · [小票样张](docs/screenshots/receipt.png)
 
-### 前端
-- ✅ Svelte 5（Runes API）
-- ✅ SvelteKit 文件路由系统
-- ✅ Tailwind CSS 4 + shadcn-svelte 组件
-- ✅ RBAC 权限路由系统
-- ✅ 响应式布局（侧边栏、面包屑）
+**首次运行请创建新的 PostgreSQL 19 空库。** 本版重建了未发布的数据库基线。保留原开发库，给本版指定新的数据库或数据卷。通过启动进程提供连接配置，应用不会安装 PostgreSQL。
 
-### 后端（API Server）
-- ✅ **独立可部署的 Rust API 模块**
-- ✅ Axum 0.8 Web 框架
-- ✅ PostgreSQL + SQLx（编译时类型检查）
-- ✅ JWT 认证系统
-- ✅ 通用 RBAC 权限框架
-- ✅ RESTful API 设计
-- ✅ 中间件（CORS、认证、日志）
+## 在这台 Mac 上体验
 
-### 桌面应用
-- ✅ Tauri v2 桌面框架
-- ✅ 嵌入式 API server（可选独立部署）
-- ✅ 跨平台支持（Windows、macOS、Linux）
-
-### 部署模式
-- ✅ **单机模式**：Tauri 应用 + 嵌入式 API + 本地数据库
-- ✅ **纯 Web 模式**：浏览器访问 + 远程 API Server
-- ✅ **局域网多终端**：中心 API Server + 多设备访问（Web/Tauri）
-- ✅ 动态 API 地址解析（自动端口冲突处理）
-- ✅ 环境自适应（Tauri/浏览器自动检测）
-
-## 快速开始
-
-### 前置要求
-
-- Node.js 18+
-- pnpm
-- Rust 1.70+
-- Docker（用于 PostgreSQL）
-- PostgreSQL Client（可选，用于数据库管理）
-
-### 1. 克隆项目
-
-```bash
-git clone <repository-url>
-cd crab-wholsale
+```sh
+pnpm install --frozen-lockfile
+pnpm demo:mac
 ```
 
-### 2. 安装依赖
+登录 `admin`，密码 `admin123`。按 F2 输入 `6900000000012` 再回车，重复一次，再扫 `6900000000003`。按 F9 输入 200，预期应收 159 欧元，找零 41 欧元。可在「销售记录」整单退货。打印默认关闭，打开[打印设置](docs/PRINTING.md)后测试页会实际发送到所选设备。
 
-```bash
-# 安装前端依赖
-pnpm install
+演示命令构建并启动专用的未签名 Tauri 调试应用。每次新建临时数据库，只用本机私有 Unix 套接字，正常退出后清理数据库。请通过命令启动，勿在演示中使用真实交易或顾客资料。演示终端的小票机设置与正式终端分开保存。
+
+需要下方的构建工具、`psql` 和 `cargo sqlx`。缺少工具时可安装 `brew install libpq`、`cargo install sqlx-cli --locked --no-default-features --features postgres,rustls`。脚本优先使用已安装的 PostgreSQL 19。Apple 芯片 Mac 缺少服务端时，使用 npm 将固定版本的 `@embedded-postgres/darwin-arm64` 下载到 `node_modules/.cache`。Intel Mac 请先安装 PostgreSQL 19。
+
+## 本地启动
+
+项目固定了 Node 26.15.1、pnpm 12.31.0 和 Rust 1.101.0。Node 版本见 `.node-version`。项目通过 `package.json` 固定 Volta 与 pnpm 脚本的 Node 运行时及 pnpm 版本，首次安装会下载所需运行时。rustup 读取 `rust-toolchain.toml`。数据库用 PostgreSQL 19。桌面模式还需要安装 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)。
+
+在仓库根目录准备依赖和数据库。下面的 Compose 服务使用独立的 `retail_pg19` 卷，在本机的 5432 端口提供开发库。若端口已用，请修改端口映射并同步调整连接地址。
+
+```sh
+pnpm install --frozen-lockfile
+# 仅首次初始化新数据卷时生成。保存在本机受保护的配置中，后续沿用同一密码。
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker compose up -d --wait
 ```
 
-### 3. 启动 PostgreSQL
+首次启动前，按 [.env.example](.env.example) 设置根目录的 `.env` 或导出环境变量。已有的环境变量优先。请妥善保存生成的密钥，所有共享同一会话的 API 实例使用同一密钥。
 
-```bash
-# 使用 Docker Compose
-docker-compose up -d
-
-# 等待数据库启动
-docker-compose ps
-```
-
-### 4. 配置环境变量
-
-```bash
-# 复制示例配置
-cp .env.example .env
-
-# 编辑 .env 文件（可选，默认配置已可用）
-```
-
-### 5. 运行数据库迁移
-
-```bash
-cd api-server
-DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale sqlx migrate run
-cd ..
-```
-
-### 6. 启动应用
-
-#### 🎯 推荐：快速 Web 开发模式
-
-```bash
-# 完整开发模式（API + Web 前端）
-pnpm dev
-
-# 或分别启动（更灵活）
-pnpm dev:api    # 终端 1: 启动后端
-pnpm dev:web    # 终端 2: 启动前端（Vite HMR 极快）
-```
-
-#### 🖥️ Tauri 桌面应用开发
-
-```bash
-# 启动完整桌面应用（内置 API + 原生功能）
-pnpm dev:tauri
-```
-
-#### 🔧 独立运行 API Server
-
-```bash
-# 仅运行 API Server
-cd api-server
-cargo run
-
-# 在另一个终端运行前端
-cd ..
+```sh
+export DATABASE_URL="postgresql://crab_user:${POSTGRES_PASSWORD}@127.0.0.1:5432/crab_retail"
+export JWT_SECRET="$(openssl rand -hex 32)"
+export JWT_EXPIRATION=86400
+export BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+printf '首次登录密码 %s\n' "$BOOTSTRAP_ADMIN_PASSWORD"
 pnpm dev
 ```
 
-### 7. 登录
+服务启动时自动执行迁移。只有用户表为空且提供了 `BOOTSTRAP_ADMIN_PASSWORD` 时，服务才会创建 `admin`。记录密码并在初始化后移除该变量。新增及重置密码要求 12 至 72 字节。会话有效期以秒计，范围为 1 至 31536000。
 
-- 打开应用或访问 http://localhost:1420
-- 使用默认账号登录：
-  - **用户名**: `admin`
-  - **密码**: `admin123`
+用初始化账号登录桌面应用。先创建分类、供应商、商品和包装条码，再登记入库。按 F2 扫码或搜索，按 F9 收款。挂单不占库存，取单按现价复核。收银成功会自动出库，退货自动回库，均无需手动登记库存流水。
 
-## 项目结构
+收款单位为欧元。银行卡收款和退款需要在外部终端办理，应用仅记录结果。当前小票为购物与退货凭证，未接入税务开票系统。支持整单退货，暂不支持部分退货或混合支付。
 
-```
-crab-wholsale/
-├── api-server/              # 独立 API 服务器（可导出部署）
-│   ├── src/
-│   │   ├── api/            # API 层（routes, middleware）
-│   │   ├── db/             # 数据库层（models, repositories）
-│   │   ├── services/       # 业务逻辑层（auth, etc.）
-│   │   ├── dto/            # 数据传输对象
-│   │   ├── config.rs       # 配置管理
-│   │   ├── lib.rs          # Library 入口（嵌入模式）
-│   │   └── main.rs         # 独立运行入口
-│   ├── migrations/         # SQLx 数据库迁移
-│   ├── Cargo.toml
-│   └── README.md
-│
-├── src-tauri/              # Tauri 桌面应用
-│   ├── src/
-│   │   ├── lib.rs          # Tauri 主入口，集成 API server
-│   │   └── main.rs
-│   └── Cargo.toml
-│
-├── src/                    # Svelte 前端
-│   ├── lib/
-│   │   ├── api/           # API 客户端
-│   │   ├── auth/          # 认证状态管理
-│   │   ├── components/    # UI 组件
-│   │   ├── layout/        # 布局组件
-│   │   ├── navigation/    # 导航配置
-│   │   └── utils/         # 工具函数
-│   ├── routes/            # Routify 路由
-│   │   ├── app/          # 应用页面
-│   │   ├── login.svelte  # 登录页面
-│   │   └── _module.svelte # 路由守卫
-│   ├── App.svelte
-│   └── main.ts
-│
-├── Cargo.toml              # Workspace root
-├── docker-compose.yml      # PostgreSQL 配置
-├── package.json
-├── .env.example
-└── README.md
+## 运行方式
+
+| 命令 | 用途 |
+| --- | --- |
+| `pnpm dev` 或 `pnpm dev:tauri` | 启动 Tauri、开发界面和内嵌服务 |
+| `pnpm tauri build` | 构建本机平台的桌面包，签名和分发凭据另配 |
+| `pnpm tauri build --debug --no-bundle` | 编译本机调试应用 |
+| `pnpm build` | 为桌面端生成静态资源，生产构建仅在 Tauri 中连接服务 |
+| `pnpm dev:preview` | 开发和测试专用，启动独立 API 与 Vite |
+| `pnpm dev:api` 或 `pnpm dev:web` | 分别调试服务与界面 |
+
+内嵌服务固定监听本机回环地址。Tauri 通过 `get_api_url` 告知界面实际端口。打印命令仅由桌面端提供。可在 **系统设置 → 热敏小票机** 选择网口或系统打印队列。[接入指南](docs/PRINTING.md) 包含点宽选择、测试和异常处理。
+
+## 验证
+
+```sh
+pnpm peers check
+pnpm format:check
+pnpm lint
+pnpm check
+pnpm test
+cargo fmt --all --check
+SQLX_OFFLINE=true cargo clippy --locked --workspace --all-targets -- -D warnings
+SQLX_OFFLINE=true cargo test --locked --workspace
 ```
 
-## 开发命令
+Rust 集成测试需要 `DATABASE_URL` 指向**独立测试集群**，测试用户需要建库权限。SQLx 会给每条工作流建临时库。`SQLX_OFFLINE=true` 只控制编译期查询检查。[Cargo 配置](.cargo/config.toml) 默认启用离线编译，随仓库提供的 `.sqlx/` 支持初次空库启动。更改 SQL 或表结构后，用已完成迁移的开发库执行 `cargo sqlx prepare --workspace`，再执行 `cargo sqlx prepare --workspace --check`。
 
-### 前端
+### 浏览器回归
 
-```bash
-pnpm dev              # 启动前端开发服务器
-pnpm build            # 构建前端
-pnpm check            # 类型检查
-pnpm lint             # 代码检查
-pnpm format           # 代码格式化
+在独立演示库上，去掉引导密码变量，运行 `pnpm dev:api` 让服务先完成迁移。另开终端，设置相同的 `DATABASE_URL`，导入一次 [演示数据](api-server/demo.sql)。演示账号为 `admin`，密码为 `admin123`，仅供本机临时测试。
+
+```sh
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f api-server/demo.sql
+VITE_API_URL=http://127.0.0.1:3000/api pnpm exec vite build --mode test
+pnpm exec vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-### Tauri
+使用本机 Chrome，另开终端运行以下回归。第一套覆盖登录、查价、窄屏详情与报价。第二套会真实写入销售和退货记录，模拟提交后丢失响应并按原单重试，务必使用临时演示库。
 
-```bash
-pnpm tauri dev        # 启动 Tauri 开发模式
-pnpm tauri build      # 构建生产版本
+```sh
+pnpm test:browser
+RETAIL_TEST_URL=http://127.0.0.1:4173 pnpm test:retail
 ```
 
-### API Server
-
-```bash
-cd api-server
-cargo run             # 运行 API server
-cargo build           # 构建
-cargo test            # 运行测试
-```
-
-### 数据库
-
-```bash
-cd api-server
-
-# 创建新迁移
-sqlx migrate add migration_name
-
-# 运行迁移
-DATABASE_URL=postgresql://crab_user:crab_password@localhost:5432/crab_wholesale sqlx migrate run
-
-# 回滚迁移
-sqlx migrate revert
-```
-
-## API 文档
-
-API server 提供以下端点：
-
-### 认证
-
-- `POST /api/auth/login` - 用户登录
-- `GET /api/auth/me` - 获取当前用户信息（需要认证）
-
-### 健康检查
-
-- `GET /api/health` - 服务健康状态
-
-详细 API 文档请参考：[api-server/README.md](api-server/README.md)
-
-## 权限系统
-
-应用使用**统一的 RBAC 权限系统**，前后端完全一致：
-
-### 权限格式标准
-
-- **格式**: `resource:action` (如 `products:read`, `categories:create`)
-- **通配符**: `resource:*` 表示该资源的所有操作 (如 `products:*`)
-- **超级管理员**: `*` 拥有所有权限
-
-### 权限检查机制
-
-支持**三层检查**：
-1. **超级管理员** (`*`) - 拥有所有权限
-2. **精确匹配** - `products:read` 精确匹配 `products:read`
-3. **资源通配符** - `products:*` 可以匹配 `products:read`, `products:create` 等
-
-### 后端权限保护
-
-```rust
-// 每个 API 处理器开头检查权限
-check_permission(&claims, "products:read")?;
-```
-
-### 前端权限控制
-
-- **路由守卫**: 自动检查 `resource:read` 权限
-- **菜单过滤**: 根据权限动态显示导航菜单
-- **UI 控制**: 使用 `hasPermission()` 函数控制按钮/功能
-
-### 权限示例
-
-```json
-// 普通用户 - 只读权限
-["products:read", "suppliers:read", "customers:read"]
-
-// 部门管理员 - 部分资源全权限
-["products:*", "categories:*", "suppliers:read"]
-
-// 超级管理员 - 所有权限
-["*"]
-```
-
-详细说明请参考 [CLAUDE.md - 权限系统](CLAUDE.md#rbac-permission-system)。
-
-## 部署
-
-### 部署模式文档
-
-- 📘 [单机和 Web 部署](DEPLOYMENT.md) - Tauri 桌面应用和纯 Web 客户端
-- 📘 [局域网多终端部署](NETWORK_DEPLOYMENT.md) - 中心化 API + 多设备访问
-
-### 桌面应用
-
-```bash
-# 构建桌面应用
-pnpm tauri build
-
-# 输出在 src-tauri/target/release/bundle/
-```
-
-### 独立 API Server
-
-```bash
-cd api-server
-
-# 构建 release 版本
-cargo build --release
-
-# 运行
-./target/release/api-server
-
-# 需要配置环境变量
-export DATABASE_URL=postgresql://user:password@host:5432/dbname
-export JWT_SECRET=your-secret-key
-export SERVER_PORT=3000
-
-# 局域网访问：绑定到 0.0.0.0
-export SERVER_HOST=0.0.0.0
-```
-
-### 局域网多终端（快速配置）
-
-```bash
-# 服务器端
-cd api-server
-cp .env.lan.example .env
-# 编辑 .env 配置 SERVER_HOST=0.0.0.0
-cargo run --release
-
-# 客户端（浏览器）
-VITE_API_URL=http://服务器IP:3000/api pnpm dev
-```
-
-详见：[局域网部署指南](NETWORK_DEPLOYMENT.md)
-
-## 开发指南
-
-### 添加新功能
-
-📘 **[功能开发完整指南](DEVELOPMENT_GUIDE.md)** - 从数据库到前端的完整开发流程
-
-以**产品管理 (Products)** 为完整示例，涵盖：
-- ✅ 数据库迁移（创建表、索引、触发器）
-- ✅ 后端实现（Model、Repository、DTO、Routes）
-- ✅ 前端集成（API 客户端、页面、组件）
-- ✅ 权限配置（路由守卫、导航菜单）
-- ✅ 测试验证（API 测试、功能测试）
-- ✅ 常见问题和进阶主题
-
-### 项目文档
-
-- 📘 [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) - 项目结构说明（快速定位组件）
-- 📘 [CLAUDE.md](CLAUDE.md) - Claude Code 工作指南（技术架构说明）
-- 📘 [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md) - 功能开发完整指南
-- 📘 [DEPLOYMENT.md](DEPLOYMENT.md) - 单机和 Web 部署指南
-- 📘 [NETWORK_DEPLOYMENT.md](NETWORK_DEPLOYMENT.md) - 局域网多终端部署
-- 📘 [api-server/README.md](api-server/README.md) - API Server 文档
-
-## 技术栈
-
-- **前端**: Svelte 5, SvelteKit, Tailwind CSS 4, shadcn-svelte
-- **后端**: Rust, Axum 0.8, SQLx 0.8, PostgreSQL 16
-- **桌面**: Tauri v2
-- **认证**: JWT (jsonwebtoken), bcrypt
-- **工具**: pnpm, Docker, Vite 7
-
-## IDE 推荐
-
-- [VS Code](https://code.visualstudio.com/)
-- 扩展：
-  - Svelte for VS Code
-  - Tauri
-  - rust-analyzer
-  - Prettier
-  - ESLint
-
-## 贡献
-
-欢迎提交 Issue 和 Pull Request！
-
-## License
-
-MIT
-
-## 📋 开发模式对比
-
-| 模式 | 命令 | 适用场景 | 优势 |
-|------|------|----------|------|
-| **快速 Web 开发** | `pnpm dev:web` | 前端 UI 开发 | ⚡ Vite HMR 极速、浏览器 DevTools |
-| **API 开发** | `pnpm dev:api` | 后端逻辑开发 | 🔧 快速重启、清晰日志 |
-| **全栈开发** | `pnpm dev` | 前后端同步开发 | 🚀 一键启动全部服务 |
-| **桌面应用** | `pnpm dev:tauri` | 测试原生功能 | 🖥️ 完整桌面体验 |
-
-> 💡 **新手建议**: 
-> - 第一次运行？查看 [快速开始指南](./QUICK_START.md)
-> - 日常开发？使用 `pnpm dev:web`，HMR 热重载速度最快
-> - 了解所有开发模式？查看 [脚本说明](./scripts/README.md)
-
-## 🛠️ 开发工具
-
-### 前端 DevTools
-
-开发模式下按 `Ctrl+Shift+D` 或点击右下角 🛠️ 图标打开开发面板：
-
-- **日志查看器** - 查看、刷新、导出前端日志
-- **认证信息** - 查看登录状态、权限、Token
-- **性能监控** - 内存使用、环境变量
-
-### VS Code 任务
-
-按 `Ctrl+Shift+P` → `Tasks: Run Task` 快速启动：
-
-- 🚀 Dev: Full Stack (API + Web)
-- 🌐 Dev: Web Only (Vite)
-- 🔧 Dev: API Only (Rust)
-- 🖥️ Dev: Tauri Desktop
-- 🐳 Start/Stop PostgreSQL
-
-详见 [.vscode/tasks.json](./.vscode/tasks.json)
-
+## 设计与开发
+
+- [升级说明](docs/UPGRADE.md) 记录业务约定、设计决策、对比度检查与验证边界。
+- [部署指南](docs/DEPLOYMENT.md) 说明桌面配置和多台收银机接入方式。
+- [API 说明](api-server/README.md) 记录认证、资源、分页、定价、库存、销售及退货协议。
+- [CI](.github/workflows/ci.yml) 在临时 PostgreSQL 上运行前端检查、API 集成测试和浏览器回归，并为 macOS、Windows 配置桌面编译和打印单测。
+- 按 `⌘⇧D` 或 `Ctrl+Shift+D` 打开开发环境的诊断面板。
+
+项目代码使用 MIT 许可。随应用分发的两份 Noto 字体使用 [SIL OFL 1.1](src-tauri/fonts/OFL.txt)。

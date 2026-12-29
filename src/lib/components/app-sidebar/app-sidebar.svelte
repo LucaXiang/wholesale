@@ -1,33 +1,25 @@
 <script lang="ts">
-  import * as Sidebar from "$lib/components/ui/sidebar";
-  import TeamSwitcher from "./team-switcher.svelte";
-  import NavMain from "./nav-main.svelte";
-  import NavUser from "./nav-user.svelte";
-  import { type ComponentProps } from "svelte";
-  import { auth } from "$lib/auth/auth";
+	import { resolve } from "$app/paths";
 
-  let { ...restProps }: ComponentProps<typeof Sidebar.Sidebar> = $props();
-
-  const user = $derived($auth.user ? {
-    name: $auth.user.username,
-    username: $auth.user.username, // Using username as email/handle for now
-    avatar: "https://github.com/shadcn.png", // Default avatar
-  } : {
-    name: "Guest",
-    username: "guest",
-    avatar: "https://github.com/shadcn.png",
-  });
+	import * as Sidebar from "#lib/components/ui/sidebar/index.ts";
+	import NavMain from "./nav-main.svelte";
+	import NavUser from "./nav-user.svelte";
 </script>
 
-<Sidebar.Sidebar collapsible="icon" {...restProps}>
-  <Sidebar.SidebarHeader>
-    <TeamSwitcher />
-  </Sidebar.SidebarHeader>
-  <Sidebar.SidebarContent>
-    <NavMain />
-  </Sidebar.SidebarContent>
-  <Sidebar.SidebarFooter>
-    <NavUser user={user} />
-  </Sidebar.SidebarFooter>
-  <Sidebar.SidebarRail />
+<Sidebar.Sidebar collapsible="icon">
+	<Sidebar.SidebarHeader class="pt-4 pb-1">
+		<a
+			href={resolve("/app/dashboard")}
+			class="flex items-center gap-3 px-2 group-data-[collapsible=icon]:px-0"
+			aria-label="螃蟹零售工作台"
+		>
+			<img src="/crab.svg" alt="" width="34" height="34" />
+			<span class="truncate text-lg font-bold group-data-[collapsible=icon]:hidden">螃蟹零售</span>
+		</a>
+	</Sidebar.SidebarHeader>
+	<Sidebar.SidebarContent class="gap-1">
+		<NavMain />
+	</Sidebar.SidebarContent>
+	<Sidebar.SidebarFooter class="border-t"><NavUser /></Sidebar.SidebarFooter>
+	<Sidebar.SidebarRail />
 </Sidebar.Sidebar>

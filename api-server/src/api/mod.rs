@@ -3,10 +3,10 @@ pub mod middleware;
 pub mod routes;
 
 use axum::{
+    Router,
     extract::FromRef,
     middleware as axum_middleware,
     routing::{get, post},
-    Router,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -21,7 +21,11 @@ pub struct AppState {
 }
 
 /// Create the main router with all routes
-pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
+pub fn create_router(
+    pool: PgPool,
+    auth_service: Arc<AuthService>,
+    origins: Option<&str>,
+) -> Router {
     let state = AppState {
         pool,
         auth_service: auth_service.clone(),
@@ -35,9 +39,28 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
     // Protected routes (authentication required)
     let protected_routes: Router<AppState> = Router::new()
         .route("/auth/me", get(routes::me))
+        .route("/retail/catalog", get(routes::retail::catalog))
+        .route(
+            "/sales",
+            get(routes::retail::list).post(routes::retail::checkout),
+        )
+        .route("/sales/summary", get(routes::retail::summary))
+        .route("/sales/{id}/refund", post(routes::retail::refund))
+        .route("/overview", get(routes::workspace::overview))
+        .route(
+            "/orders",
+            get(routes::workspace::list).post(routes::workspace::create),
+        )
+        .route(
+            "/orders/{id}",
+            axum::routing::delete(routes::workspace::remove),
+        )
         .route("/auth/logout", post(routes::logout))
         // Categories
-        .route("/categories/bulk", post(routes::categories::bulk_create_categories))
+        .route(
+            "/categories/bulk",
+            post(routes::categories::bulk_create_categories),
+        )
         .route(
             "/categories",
             get(routes::categories::list_categories)
@@ -93,7 +116,10 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
                 .delete(routes::delete_product),
         )
         // Product Units
-        .route("/product-units/batch", post(routes::batch_create_product_units))
+        .route(
+            "/product-units/batch",
+            post(routes::batch_create_product_units),
+        )
         .route(
             "/product-units/product/{product_id}",
             get(routes::list_product_units),
@@ -157,7 +183,10 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
             "/customer-groups/hierarchy",
             get(routes::list_customer_groups_with_hierarchy),
         )
-        .route("/customer-groups/bulk", post(routes::bulk_create_customer_groups))
+        .route(
+            "/customer-groups/bulk",
+            post(routes::bulk_create_customer_groups),
+        )
         .route(
             "/customer-groups",
             get(routes::list_customer_groups)
@@ -193,7 +222,10 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
                 .delete(routes::delete_tier_price),
         )
         // Pricing Rules
-        .route("/pricing-rules/bulk", post(routes::bulk_create_pricing_rules))
+        .route(
+            "/pricing-rules/bulk",
+            post(routes::bulk_create_pricing_rules),
+        )
         .route(
             "/pricing-rules",
             get(routes::list_pricing_rules)
@@ -208,8 +240,14 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
         )
         // Price Calculation
         .route("/pricing/calculate", post(routes::calculate_price))
-        .route("/pricing/calculate-detailed", post(routes::calculate_price_detailed))
-        .route("/pricing/calculate-batch", post(routes::calculate_batch_prices))
+        .route(
+            "/pricing/calculate-detailed",
+            post(routes::calculate_price_detailed),
+        )
+        .route(
+            "/pricing/calculate-batch",
+            post(routes::calculate_batch_prices),
+        )
         // Users (Admin only)
         .nest(
             "/users",
@@ -230,8 +268,9 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>) -> Router {
             middleware::request_logging_middleware,
         ))
         // CORS layer
-        .layer(middleware::cors_layer())
+        .layer(middleware::cors_layer(origins))
         // Tower HTTP trace layer
+        .layer(tower_http::compression::CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

@@ -118,50 +118,15 @@ impl PricingRuleRepository {
         category_id: i64,
         tag_ids: &[i64],
     ) -> Result<Vec<PricingRule>, sqlx::Error> {
-        sqlx::query_as!(
-            PricingRule,
-            r#"
-            SELECT
-                id,
-                name,
-                description,
-                target_type as "target_type: TargetType",
-                target_id,
-                scope as "scope: Scope",
-                scope_id,
-                modifier_type as "modifier_type: ModifierType",
-                modifier_value,
-                valid_from,
-                valid_until,
-                priority,
-                is_active,
-                created_at,
-                updated_at
-            FROM pricing_rules
-            WHERE is_active = true
-              -- Time range check
-              AND (valid_from IS NULL OR valid_from <= NOW())
-              AND (valid_until IS NULL OR valid_until >= NOW())
-              -- Target matching: customer or customer group
-              AND (
-                  (target_type = 'CUSTOMER' AND target_id = $1) OR
-                  (target_type = 'GROUP' AND target_id = $2)
-              )
-              -- Scope matching: global, category, tag, or product
-              AND (
-                  scope = 'GLOBAL' OR
-                  (scope = 'CATEGORY' AND scope_id = $3) OR
-                  (scope = 'TAG' AND scope_id = ANY($4)) OR
-                  (scope = 'PRODUCT' AND scope_id = $5)
-              )
-            ORDER BY priority DESC, created_at DESC
-            "#,
-            customer_id,
-            customer_group_id,
-            category_id,
-            tag_ids,
-            product_id
+        sqlx::query_as::<_, PricingRule>(
+            "SELECT * FROM get_applicable_pricing_rules($1,$2,$3,$4,$5)
+            ORDER BY priority DESC, created_at DESC, id DESC",
         )
+        .bind(customer_id)
+        .bind(customer_group_id)
+        .bind(product_id)
+        .bind(category_id)
+        .bind(tag_ids)
         .fetch_all(pool)
         .await
     }
@@ -357,7 +322,7 @@ impl PricingRuleRepository {
         rules: Vec<PricingRuleCreateArgs<'_>>,
     ) -> Result<Vec<PricingRule>, sqlx::Error> {
         let mut query_builder: QueryBuilder<sqlx::Postgres> = QueryBuilder::new(
-            "INSERT INTO pricing_rules (name, description, target_type, target_id, scope, scope_id, modifier_type, modifier_value, valid_from, valid_until) "
+            "INSERT INTO pricing_rules (name, description, target_type, target_id, scope, scope_id, modifier_type, modifier_value, valid_from, valid_until) ",
         );
 
         query_builder.push_values(rules, |mut b, rule| {
@@ -380,7 +345,6 @@ impl PricingRuleRepository {
             .fetch_all(pool)
             .await
     }
-
 }
 
 // Implement hard delete methods using macro

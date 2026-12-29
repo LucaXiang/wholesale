@@ -19,8 +19,8 @@ pub struct TierPriceRepository;
 
 impl TierPriceRepository {
     /// Get all tier prices for a product unit
-    pub async fn find_by_product_unit(
-        pool: &PgPool,
+    pub async fn find_by_product_unit<'a>(
+        pool: impl sqlx::Executor<'a, Database = sqlx::Postgres>,
         product_unit_id: i64,
     ) -> Result<Vec<TierPrice>, sqlx::Error> {
         sqlx::query_as!(
@@ -44,7 +44,7 @@ impl TierPriceRepository {
         if product_unit_ids.is_empty() {
             return Ok(Vec::new());
         }
-        
+
         sqlx::query_as!(
             TierPrice,
             r#"
@@ -119,35 +119,33 @@ impl TierPriceRepository {
         .await
     }
 
-    /// Batch create tier prices for a product unit
-    /// This is more efficient than creating them one by one
     pub async fn create_batch(
         pool: &PgPool,
         product_unit_id: i64,
-        tiers: Vec<(i32, Decimal)>, // (min_quantity, price)
+        tiers: Vec<(i32, Decimal)>,
     ) -> Result<Vec<TierPrice>, sqlx::Error> {
         let mut tx = pool.begin().await?;
-
-        let mut results = Vec::new();
-        for (min_qty, price) in tiers {
-            let tier = sqlx::query_as!(
-                TierPrice,
-                r#"
-                INSERT INTO tier_prices (product_unit_id, min_quantity, price)
-                VALUES ($1, $2, $3)
-                RETURNING *
-                "#,
-                product_unit_id,
-                min_qty,
-                price
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            results.push(tier);
-        }
-
+        let prices = Self::insert_tiers(&mut tx, product_unit_id, tiers).await?;
         tx.commit().await?;
-        Ok(results)
+        Ok(prices)
+    }
+
+    pub async fn insert_tiers(
+        conn: &mut sqlx::PgConnection,
+        product_unit_id: i64,
+        tiers: Vec<(i32, Decimal)>,
+    ) -> Result<Vec<TierPrice>, sqlx::Error> {
+        let (quantities, prices): (Vec<_>, Vec<_>) = tiers.into_iter().unzip();
+        sqlx::query_as::<_, TierPrice>(
+            "INSERT INTO tier_prices (product_unit_id,min_quantity,price)
+        SELECT $1,quantity,price FROM unnest($2::integer[],$3::numeric[]) AS t(quantity,price)
+        ORDER BY quantity RETURNING *",
+        )
+        .bind(product_unit_id)
+        .bind(quantities)
+        .bind(prices)
+        .fetch_all(conn)
+        .await
     }
 
     /// Update tier price
@@ -177,7 +175,10 @@ impl TierPriceRepository {
     }
 
     /// Delete all tier prices for a product unit (hard delete)
-    pub async fn delete_by_product_unit(pool: &PgPool, product_unit_id: i64) -> Result<(), sqlx::Error> {
+    pub async fn delete_by_product_unit(
+        pool: &mut sqlx::PgConnection,
+        product_unit_id: i64,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query!(
             "DELETE FROM tier_prices WHERE product_unit_id = $1",
             product_unit_id

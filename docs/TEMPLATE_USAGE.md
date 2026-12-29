@@ -1,5 +1,7 @@
 # 🎯 模板使用指南
 
+> 本文保留早期架构和开发背景。当前命令、数据库结构与认证约定请以[项目说明](../README.md)、[升级说明](UPGRADE.md)及 [API 文档](../api-server/README.md)为准。
+
 这是一个完整的 **Tauri + Svelte 5 + Rust Axum + PostgreSQL** 项目模板，提供了完整的基础设施和开发工具。
 
 ## 特性
@@ -105,7 +107,7 @@ docker-compose.yml
 替换数据库相关：
 
 - `crab_user` → 你的数据库用户
-- `crab_password` → 你的数据库密码
+- 数据库密码仅通过本机环境提供，请勿写入项目模板
 - `crab_wholesale` → 你的数据库名
 
 **需要修改的文件**:

@@ -27,8 +27,8 @@ dist-ssr
 *.sw?
 
 # Rust
+/src-tauri/Cargo.lock
 target/
-Cargo.lock
 
 # Environment
 .env

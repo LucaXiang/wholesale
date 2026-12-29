@@ -42,7 +42,7 @@ impl User {
     /// Check if user has a specific permission
     pub fn has_permission(&self, permission: &str) -> bool {
         let perms = self.get_permissions();
-        perms.contains(&"*".to_string()) || perms.contains(&permission.to_string())
+        crate::dto::auth::permits(&perms, permission)
     }
 }
 
@@ -201,9 +201,12 @@ pub struct TagWithUsage {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct InventoryRecord {
     pub id: i64,
+    pub sale_id: Option<i64>,
     pub product_id: i64,
     pub product_unit_id: Option<i64>,
     pub record_type: String,
+    pub base_quantity: i32,
+    pub unit_name: String,
     pub quantity: i32,
     #[sqlx(try_from = "sqlx::types::Decimal")]
     pub unit_price: rust_decimal::Decimal,
@@ -220,9 +223,12 @@ pub struct InventoryRecord {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct InventoryRecordWithProduct {
     pub id: i64,
+    pub sale_id: Option<i64>,
     pub product_id: i64,
     pub product_unit_id: Option<i64>,
     pub record_type: String,
+    pub base_quantity: i32,
+    pub unit_name: String,
     pub quantity: i32,
     #[sqlx(try_from = "sqlx::types::Decimal")]
     pub unit_price: rust_decimal::Decimal,
@@ -368,16 +374,16 @@ impl PricingRule {
     pub fn is_time_valid(&self) -> bool {
         let now = Utc::now();
 
-        if let Some(from) = self.valid_from {
-            if now < from {
-                return false;
-            }
+        if let Some(from) = self.valid_from
+            && now < from
+        {
+            return false;
         }
 
-        if let Some(until) = self.valid_until {
-            if now > until {
-                return false;
-            }
+        if let Some(until) = self.valid_until
+            && now > until
+        {
+            return false;
         }
 
         true
@@ -385,28 +391,22 @@ impl PricingRule {
 
     /// Apply this rule's modifier to a base price
     pub fn apply_modifier(&self, base_price: rust_decimal::Decimal) -> rust_decimal::Decimal {
+        self.modifier_type.apply(base_price, self.modifier_value)
+    }
+}
+
+impl ModifierType {
+    pub fn apply(
+        self,
+        base: rust_decimal::Decimal,
+        value: rust_decimal::Decimal,
+    ) -> rust_decimal::Decimal {
         use rust_decimal::Decimal;
-
-        let modified = match self.modifier_type {
-            ModifierType::Percentage => {
-                // percentage: final = base * (1 + modifier/100)
-                // e.g., modifier = -10 => final = base * 0.9
-                let multiplier = Decimal::ONE + (self.modifier_value / Decimal::from(100));
-                base_price * multiplier
-            }
-            ModifierType::FixedAmount => {
-                // fixed amount: final = base + modifier
-                // e.g., modifier = -5.00 => final = base - 5.00
-                base_price + self.modifier_value
-            }
-        };
-
-        // Ensure price is not negative
-        if modified < Decimal::ZERO {
-            Decimal::ZERO
-        } else {
-            modified
+        match self {
+            Self::Percentage => base * (Decimal::ONE + value / Decimal::from(100)),
+            Self::FixedAmount => base + value,
         }
+        .max(Decimal::ZERO)
     }
 }
 

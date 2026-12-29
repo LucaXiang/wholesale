@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cn, type WithElementRef } from "$lib/utils.js";
+	import { cn, type WithElementRef } from "#lib/utils.ts";
 	import type { HTMLAttributes } from "svelte/elements";
 
 	let {
@@ -21,7 +21,7 @@
 		"peer-data-[size=default]/menu-button:top-1.5",
 		"peer-data-[size=lg]/menu-button:top-2.5",
 		"group-data-[collapsible=icon]:hidden",
-		className
+		className,
 	)}
 	{...restProps}
 >

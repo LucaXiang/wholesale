@@ -1,174 +1,123 @@
 // API Client for communicating with the backend
-import { toast } from 'svelte-sonner';
+
 import {
 	TagSchema,
 	TagWithUsageSchema,
 	type Tag,
 	type TagWithUsage,
 	type CreateTagRequest,
-	type UpdateTagRequest
-} from './schemas';
+	type UpdateTagRequest,
+} from "./schemas";
 
 // Re-export tag types for convenience
 export type { Tag, TagWithUsage, CreateTagRequest, UpdateTagRequest };
 
-let API_BASE: string | null = null;
+import { invokeCommand } from "#lib/tauri/invoke.ts";
 
-/**
- * Check if running in Tauri environment
- */
-function isTauri(): boolean {
-	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-}
-
-/**
- * Get API base URL dynamically
- * - In Tauri: calls backend command to get actual server port
- * - In browser: uses VITE_API_URL env var or default
- */
-async function getApiBaseUrl(): Promise<string> {
-	if (API_BASE) {
-		return API_BASE;
+let base: Promise<string> | undefined;
+export function getApiBaseUrl(): Promise<string> {
+	if (!base) {
+		base = (
+			"__TAURI_INTERNALS__" in window
+				? invokeCommand<string>("get_api_url")
+				: import.meta.env.DEV || import.meta.env.MODE === "test"
+					? Promise.resolve(import.meta.env.VITE_API_URL || "http://127.0.0.1:3000/api")
+					: Promise.reject(new Error("请使用螃蟹零售桌面应用登录"))
+		)
+			.then((value: string) => value.replace(/\/+$/, ""))
+			.catch((error: unknown) => {
+				base = undefined;
+				throw error;
+			});
 	}
-
-	if (isTauri()) {
-		try {
-			const { invoke } = await import('@tauri-apps/api/core');
-			API_BASE = await invoke<string>('get_api_url');
-			console.log('API base URL (Tauri):', API_BASE);
-			return API_BASE;
-		} catch (err) {
-			console.error('Failed to get API URL from Tauri:', err);
-			// Fallback to default
-			API_BASE = 'http://localhost:3000/api';
-			return API_BASE;
-		}
-	} else {
-		// Browser mode: use environment variable
-		API_BASE = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000/api';
-		console.log('API base URL (Browser):', API_BASE);
-		return API_BASE;
-	}
+	return base;
 }
 
 export class ApiError extends Error {
-	status: number;
-	code?: string;
-
-	constructor(message: string, status: number = 0, code?: string) {
+	constructor(
+		message: string,
+		public status = 0,
+		public code?: string,
+		public requestId?: string | null,
+	) {
 		super(message);
-		this.name = 'ApiError';
-		this.status = status;
-		this.code = code;
+		this.name = "ApiError";
 	}
 }
 
-export async function apiRequest<T>(
-	endpoint: string,
-	options?: RequestInit
-): Promise<T> {
-	try {
-		const baseUrl = await getApiBaseUrl();
-		const token = localStorage.getItem('auth_token');
-
-		const response = await fetch(`${baseUrl}${endpoint}`, {
-			...options,
-			headers: {
-				'Content-Type': 'application/json',
-				...(token && { Authorization: `Bearer ${token}` }),
-				...options?.headers,
-			},
-		});
-
-		if (!response.ok) {
-			let error;
-			try {
-				error = await response.json();
-			} catch {
-				// Failed to parse error response
-				const apiError = new ApiError('请求失败', response.status, 'UNKNOWN_ERROR');
-				throw apiError;
-			}
-
-			// Handle nested error object from backend ({ error: { message: "...", ... } })
-			let errorMessage = error.error?.message || error.message || '请求失败';
-			
-			// Translate permission error
-			if (response.status === 403) {
-				const match = errorMessage.match(/Requires permission: (.+)/);
-				if (match) {
-					const readable = getReadablePermission(match[1].trim());
-					errorMessage = `权限不足: 需要 ${readable}`;
-				}
-			}
-
-			const errorCode = error.error?.code || error.code;
-			const apiError = new ApiError(errorMessage, response.status, errorCode);
-
-			// Trigger auth:unauthorized event for 401
-			if (response.status === 401 && typeof window !== 'undefined') {
-				window.dispatchEvent(new CustomEvent('auth:unauthorized'));
-			}
-
-			throw apiError;
-		}
-
-		if (response.status === 204) {
-			return undefined as unknown as T;
-		}
-
-		const text = await response.text();
-		if (!text) {
-			return undefined as unknown as T;
-		}
-
+export async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+	const baseUrl = await getApiBaseUrl();
+	const session = localStorage.getItem("auth");
+	const headers = new Headers(options.headers);
+	headers.set("Accept", "application/json");
+	if (options.body) headers.set("Content-Type", "application/json");
+	if (endpoint !== "/auth/login" && session) {
 		try {
-			return JSON.parse(text);
+			const token = JSON.parse(session)?.token;
+			if (typeof token === "string") headers.set("Authorization", "Bearer " + token);
 		} catch {
-			throw new ApiError('Invalid JSON response', response.status, 'PARSE_ERROR');
+			/* invalid local session will be rejected by the server */
 		}
+	}
+	const timeout = AbortSignal.timeout(30000);
+	const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+	let response: Response, body: string;
+	try {
+		response = await fetch(baseUrl + endpoint, { ...options, signal, headers, cache: "no-store" });
+		body = await response.text();
 	} catch (error) {
-		// Handle network errors (fetch failed, timeout, etc.)
-		if (error instanceof TypeError) {
-			const networkError = new ApiError('网络连接失败，请检查网络设置', 0, 'NETWORK_ERROR');
-			toast.error(networkError.message);
-			throw networkError;
-		}
-
-		// Re-throw ApiError
-		throw error;
+		if (options.signal?.aborted) throw error;
+		if (timeout.aborted) throw new ApiError("请求超时，请核对操作结果后再试", 0, "TIMEOUT");
+		throw new ApiError("无法连接服务，请检查网络和服务地址", 0, "NETWORK_ERROR");
 	}
+	const requestId = response.headers.get("x-request-id");
+	if (
+		response.status === 401 &&
+		headers.has("Authorization") &&
+		session === localStorage.getItem("auth")
+	) {
+		window.dispatchEvent(new CustomEvent("auth:unauthorized"));
+	}
+	let data;
+	try {
+		data = body ? JSON.parse(body) : undefined;
+	} catch {
+		throw new ApiError("服务返回了无法识别的数据", response.status, "PARSE_ERROR", requestId);
+	}
+	if (!response.ok) {
+		const detail = data?.error;
+		let message = detail?.message || "请求失败 (" + response.status + ")";
+		const permission = message.match(/Requires permission: (.+)/);
+		if (permission) message = "权限不足，需要" + getReadablePermission(permission[1].trim());
+		throw new ApiError(message, response.status, detail?.code, requestId);
+	}
+	return data;
 }
 
-/**
- * Show appropriate toast message based on error status code
- */
-function showErrorToast(error: ApiError): void {
-	if (error.status === 401) {
-		// Don't show toast for 401 - handled by auth:unauthorized event
-		return;
-	} else if (error.status === 404) {
-		toast.error('资源不存在');
-	} else if (error.status === 403) {
-		toast.error(error.message);
-	} else if (error.status === 409) {
-		// Conflict - show specific message from backend
-		toast.error(error.message);
-	} else if (error.status === 400) {
-		// Bad request - show specific message from backend
-		toast.error(error.message);
-	} else if (error.status >= 500) {
-		toast.error('服务器错误，请稍后重试');
-	} else if (error.status >= 400) {
-		// Other client errors - show specific message
-		toast.error(error.message);
-	} else {
-		// Unknown error
-		toast.error(error.message || '操作失败');
-	}
+export interface ListParams {
+	page?: number;
+	pageSize?: number;
+	search?: string;
+	searchKey?: string;
+	sortBy?: string;
+	sortOrder?: number;
 }
-
-import { getReadablePermission } from '$lib/auth/permission-config';
+function listQuery(params: ListParams = {}) {
+	const query = new URLSearchParams();
+	const fields = {
+		page: params.page,
+		page_size: params.pageSize,
+		search: params.search,
+		search_key: params.searchKey,
+		sort_by: params.sortBy,
+		sort_order: params.sortOrder,
+	};
+	for (const [key, value] of Object.entries(fields)) {
+		if (value !== undefined && value !== "") query.set(key, String(value));
+	}
+	return query;
+}
+import { getReadablePermission } from "#lib/auth/permission-config.ts";
 
 // ===== Type Imports from Schemas =====
 
@@ -179,7 +128,6 @@ import {
 	type ProductWithRelations,
 	type CreateProductRequest,
 	type UpdateProductRequest,
-	type PaginatedProductResponse,
 	type PaginatedProductWithRelationsResponse,
 	type ProductUnit,
 	type CreateProductUnitRequest,
@@ -205,8 +153,6 @@ import {
 	LoginResponseSchema,
 	UserInfoSchema,
 	ProductSchema,
-	ProductWithRelationsSchema,
-	PaginatedProductSchema,
 	PaginatedProductWithRelationsSchema,
 	ProductUnitSchema,
 	SupplierSchema,
@@ -242,7 +188,7 @@ import {
 	PriceCalculationResponseSchema,
 	DetailedPriceCalculationResponseSchema,
 	BatchPriceCalculationResponseSchema,
-} from './schemas';
+} from "./schemas";
 
 // Re-export types for backward compatibility
 export type {
@@ -293,7 +239,7 @@ export type {
 	Scope,
 };
 
-import { type PaginatedInventoryRecordResponse } from './schemas';
+import { type PaginatedInventoryRecordResponse } from "./schemas";
 
 // ===== Auth API =====
 
@@ -303,8 +249,8 @@ export interface LoginRequest {
 }
 
 export async function loginApi(username: string, password: string): Promise<LoginResponse> {
-	const data = await apiRequest<LoginResponse>('/auth/login', {
-		method: 'POST',
+	const data = await apiRequest<LoginResponse>("/auth/login", {
+		method: "POST",
 		body: JSON.stringify({ username, password }),
 	});
 	// Runtime validation
@@ -312,14 +258,14 @@ export async function loginApi(username: string, password: string): Promise<Logi
 }
 
 export async function logoutApi(): Promise<void> {
-	return apiRequest<void>('/auth/logout', {
-		method: 'POST',
+	return apiRequest<void>("/auth/logout", {
+		method: "POST",
 		body: JSON.stringify({}),
 	});
 }
 
 export async function getMeApi(): Promise<UserInfo> {
-	const data = await apiRequest<UserInfo>('/auth/me');
+	const data = await apiRequest<UserInfo>("/auth/me");
 	// Runtime validation
 	return UserInfoSchema.parse(data);
 }
@@ -336,21 +282,8 @@ export interface PaginatedResponse<T> {
 
 // ===== Suppliers API =====
 
-export async function getSuppliersApi(params?: {
-	page?: number;
-	pageSize?: number;
-	search?: string;
-	searchKey?: string;
-	sortBy?: string;
-	sortOrder?: number;
-}): Promise<PaginatedSupplierResponse> {
-	const query = new URLSearchParams();
-	if (params?.page) query.append('page', params.page.toString());
-	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
-	if (params?.search) query.append('search', params.search);
-	if (params?.searchKey) query.append('search_key', params.searchKey);
-	if (params?.sortBy) query.append('sort_by', params.sortBy);
-	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
+export async function getSuppliersApi(params?: ListParams): Promise<PaginatedSupplierResponse> {
+	const query = listQuery(params);
 
 	const data = await apiRequest<PaginatedSupplierResponse>(`/suppliers?${query.toString()}`);
 	// Runtime validation
@@ -364,56 +297,46 @@ export async function getSupplierApi(id: number): Promise<Supplier> {
 }
 
 export async function createSupplierApi(data: CreateSupplierRequest): Promise<Supplier> {
-	return apiRequest<Supplier>('/suppliers', {
-		method: 'POST',
+	return apiRequest<Supplier>("/suppliers", {
+		method: "POST",
 		body: JSON.stringify(data),
 	});
 }
 
-export async function updateSupplierApi(id: number, data: UpdateSupplierRequest): Promise<Supplier> {
+export async function updateSupplierApi(
+	id: number,
+	data: UpdateSupplierRequest,
+): Promise<Supplier> {
 	return apiRequest<Supplier>(`/suppliers/${id}`, {
-		method: 'PUT',
+		method: "PUT",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function deleteSupplierApi(id: number): Promise<void> {
 	return apiRequest<void>(`/suppliers/${id}`, {
-		method: 'DELETE',
+		method: "DELETE",
 	});
 }
 
 export async function deleteSuppliersBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/suppliers', {
-		method: 'DELETE',
+	return apiRequest<void>("/suppliers", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
 
 export async function createSuppliersBulkApi(items: CreateSupplierRequest[]): Promise<Supplier[]> {
-	return apiRequest<Supplier[]>('/suppliers/bulk', {
-		method: 'POST',
+	return apiRequest<Supplier[]>("/suppliers/bulk", {
+		method: "POST",
 		body: JSON.stringify({ items }),
 	});
 }
 
 // ===== Customers API =====
 
-export async function getCustomersApi(params?: {
-	page?: number;
-	pageSize?: number;
-	search?: string;
-	searchKey?: string;
-	sortBy?: string;
-	sortOrder?: number;
-}): Promise<PaginatedCustomerResponse> {
-	const query = new URLSearchParams();
-	if (params?.page) query.append('page', params.page.toString());
-	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
-	if (params?.search) query.append('search', params.search);
-	if (params?.searchKey) query.append('search_key', params.searchKey);
-	if (params?.sortBy) query.append('sort_by', params.sortBy);
-	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
+export async function getCustomersApi(params?: ListParams): Promise<PaginatedCustomerResponse> {
+	const query = listQuery(params);
 
 	const data = await apiRequest<PaginatedCustomerResponse>(`/customers?${query.toString()}`);
 	// Runtime validation
@@ -427,59 +350,51 @@ export async function getCustomerApi(id: number): Promise<Customer> {
 }
 
 export async function createCustomerApi(data: CreateCustomerRequest): Promise<Customer> {
-	return apiRequest<Customer>('/customers', {
-		method: 'POST',
+	return apiRequest<Customer>("/customers", {
+		method: "POST",
 		body: JSON.stringify(data),
 	});
 }
 
-export async function updateCustomerApi(id: number, data: UpdateCustomerRequest): Promise<Customer> {
+export async function updateCustomerApi(
+	id: number,
+	data: UpdateCustomerRequest,
+): Promise<Customer> {
 	return apiRequest<Customer>(`/customers/${id}`, {
-		method: 'PUT',
+		method: "PUT",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function deleteCustomerApi(id: number): Promise<void> {
 	return apiRequest<void>(`/customers/${id}`, {
-		method: 'DELETE',
+		method: "DELETE",
 	});
 }
 
 export async function createCustomersBulkApi(items: CreateCustomerRequest[]): Promise<Customer[]> {
-	return apiRequest<Customer[]>('/customers/bulk', {
-		method: 'POST',
+	return apiRequest<Customer[]>("/customers/bulk", {
+		method: "POST",
 		body: JSON.stringify({ items }),
 	});
 }
 
 export async function deleteCustomersBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/customers', {
-		method: 'DELETE',
+	return apiRequest<void>("/customers", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
 
 // ===== Products API =====
 
-export async function getProductsApi(params?: {
-	page?: number;
-	pageSize?: number;
-	search?: string;
-	searchKey?: string;
-	sortBy?: string;
-	sortOrder?: number;
-}): Promise<PaginatedProductWithRelationsResponse> {
-	const query = new URLSearchParams();
-	if (params?.page) query.append('page', params.page.toString());
-	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
-	if (params?.search) query.append('search', params.search);
-	if (params?.searchKey) query.append('search_key', params.searchKey);
-	if (params?.sortBy) query.append('sort_by', params.sortBy);
-	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
+export async function getProductsApi(
+	params?: ListParams,
+): Promise<PaginatedProductWithRelationsResponse> {
+	const query = listQuery(params);
 
 	const data = await apiRequest<PaginatedProductWithRelationsResponse>(
-		`/products?${query.toString()}`
+		`/products?${query.toString()}`,
 	);
 	// Runtime validation - now returns products with supplier_name and category_name
 	return PaginatedProductWithRelationsSchema.parse(data);
@@ -492,35 +407,35 @@ export async function getProductApi(id: number): Promise<Product> {
 }
 
 export async function createProductApi(data: CreateProductRequest): Promise<Product> {
-	return apiRequest<Product>('/products', {
-		method: 'POST',
+	return apiRequest<Product>("/products", {
+		method: "POST",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function updateProductApi(id: number, data: UpdateProductRequest): Promise<Product> {
 	return apiRequest<Product>(`/products/${id}`, {
-		method: 'PUT',
+		method: "PUT",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function deleteProductApi(id: number): Promise<void> {
 	return apiRequest<void>(`/products/${id}`, {
-		method: 'DELETE',
+		method: "DELETE",
 	});
 }
 
 export async function deleteProductsBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/products', {
-		method: 'DELETE',
+	return apiRequest<void>("/products", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
 
 export async function createProductsBulkApi(items: CreateProductRequest[]): Promise<Product[]> {
-	return apiRequest<Product[]>('/products/bulk', {
-		method: 'POST',
+	return apiRequest<Product[]>("/products/bulk", {
+		method: "POST",
 		body: JSON.stringify({ items }),
 	});
 }
@@ -540,7 +455,9 @@ export async function getProductUnitApi(id: number): Promise<ProductUnit> {
 }
 
 export async function getProductUnitByBarcodeApi(barcode: string): Promise<ProductUnit> {
-	const data = await apiRequest<ProductUnit>(`/product-units/barcode/${encodeURIComponent(barcode)}`);
+	const data = await apiRequest<ProductUnit>(
+		`/product-units/barcode/${encodeURIComponent(barcode)}`,
+	);
 	// Runtime validation
 	return ProductUnitSchema.parse(data);
 }
@@ -552,51 +469,47 @@ export async function getDefaultProductUnitApi(productId: number): Promise<Produ
 }
 
 export async function createProductUnitApi(data: CreateProductUnitRequest): Promise<ProductUnit> {
-	return apiRequest<ProductUnit>('/product-units', {
-		method: 'POST',
+	return apiRequest<ProductUnit>("/product-units", {
+		method: "POST",
 		body: JSON.stringify(data),
 	});
 }
 
-export async function updateProductUnitApi(id: number, data: UpdateProductUnitRequest): Promise<ProductUnit> {
+export async function updateProductUnitApi(
+	id: number,
+	data: UpdateProductUnitRequest,
+): Promise<ProductUnit> {
 	return apiRequest<ProductUnit>(`/product-units/${id}`, {
-		method: 'PUT',
+		method: "PUT",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function deleteProductUnitApi(id: number): Promise<void> {
 	return apiRequest<void>(`/product-units/${id}`, {
-		method: 'DELETE',
+		method: "DELETE",
 	});
 }
 
-export async function createProductUnitsBulkApi(units: CreateProductUnitRequest[]): Promise<ProductUnit[]> {
-	return apiRequest<ProductUnit[]>('/product-units/batch', {
-		method: 'POST',
+export async function createProductUnitsBulkApi(
+	units: CreateProductUnitRequest[],
+): Promise<ProductUnit[]> {
+	return apiRequest<ProductUnit[]>("/product-units/batch", {
+		method: "POST",
 		body: JSON.stringify(units),
 	});
 }
 
 // ===== Inventory Records API =====
 
-export async function getInventoryRecordsApi(params?: {
-	page?: number;
-	pageSize?: number;
-	search?: string;
-	searchKey?: string;
-	sortBy?: string;
-	sortOrder?: number;
-}): Promise<PaginatedInventoryRecordResponse> {
-	const query = new URLSearchParams();
-	if (params?.page) query.append('page', params.page.toString());
-	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
-	if (params?.search) query.append('search', params.search);
-	if (params?.searchKey) query.append('search_key', params.searchKey);
-	if (params?.sortBy) query.append('sort_by', params.sortBy);
-	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
+export async function getInventoryRecordsApi(
+	params?: ListParams,
+): Promise<PaginatedInventoryRecordResponse> {
+	const query = listQuery(params);
 
-	const data = await apiRequest<PaginatedInventoryRecordResponse>(`/inventory-records?${query.toString()}`);
+	const data = await apiRequest<PaginatedInventoryRecordResponse>(
+		`/inventory-records?${query.toString()}`,
+	);
 	// Runtime validation
 	return PaginatedInventoryRecordSchema.parse(data);
 }
@@ -607,36 +520,47 @@ export async function getInventoryRecordApi(id: number): Promise<InventoryRecord
 	return InventoryRecordSchema.parse(data);
 }
 
-export async function getInventoryRecordsByProductApi(productId: number): Promise<InventoryRecord[]> {
+export async function getInventoryRecordsByProductApi(
+	productId: number,
+): Promise<InventoryRecord[]> {
 	const data = await apiRequest<InventoryRecord[]>(`/inventory-records/product/${productId}`);
 	// Runtime validation
 	return data.map((item) => InventoryRecordSchema.parse(item));
 }
 
-export async function createInventoryRecordApi(data: CreateInventoryRecordRequest): Promise<InventoryRecord> {
-	return apiRequest<InventoryRecord>('/inventory-records', {
-		method: 'POST',
-		body: JSON.stringify(data),
-	});
+export async function createInventoryRecordApi(
+	data: CreateInventoryRecordRequest,
+): Promise<InventoryRecord> {
+	return InventoryRecordSchema.parse(
+		await apiRequest("/inventory-records", {
+			method: "POST",
+			body: JSON.stringify(data),
+		}),
+	);
 }
 
-export async function updateInventoryRecordApi(id: number, data: UpdateInventoryRecordRequest): Promise<InventoryRecord> {
-	return apiRequest<InventoryRecord>(`/inventory-records/${id}`, {
-		method: 'PUT',
-		body: JSON.stringify(data),
-	});
+export async function updateInventoryRecordApi(
+	id: number,
+	data: UpdateInventoryRecordRequest,
+): Promise<InventoryRecord> {
+	return InventoryRecordSchema.parse(
+		await apiRequest(`/inventory-records/${id}`, {
+			method: "PUT",
+			body: JSON.stringify(data),
+		}),
+	);
 }
 
 export async function deleteInventoryRecordApi(id: number): Promise<void> {
 	return apiRequest<void>(`/inventory-records/${id}`, {
-		method: 'DELETE',
+		method: "DELETE",
 	});
 }
 
 // ===== Categories API =====
 
 export async function getCategoriesApi(): Promise<Category[]> {
-	const data = await apiRequest<Category[]>('/categories');
+	const data = await apiRequest<Category[]>("/categories");
 	// Runtime validation
 	return data.map((item) => CategorySchema.parse(item));
 }
@@ -648,47 +572,50 @@ export async function getCategoryApi(id: number): Promise<Category> {
 }
 
 export async function createCategoryApi(data: CreateCategoryRequest): Promise<Category> {
-	return apiRequest<Category>('/categories', {
-		method: 'POST',
+	return apiRequest<Category>("/categories", {
+		method: "POST",
 		body: JSON.stringify(data),
 	});
 }
 
-export async function updateCategoryApi(id: number, data: UpdateCategoryRequest): Promise<Category> {
+export async function updateCategoryApi(
+	id: number,
+	data: UpdateCategoryRequest,
+): Promise<Category> {
 	return apiRequest<Category>(`/categories/${id}`, {
-		method: 'PUT',
+		method: "PUT",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function deleteCategoryApi(id: number): Promise<void> {
 	return apiRequest<void>(`/categories/${id}`, {
-		method: 'DELETE',
+		method: "DELETE",
 	});
 }
 
 export async function createCategoriesBulkApi(items: CreateCategoryRequest[]): Promise<Category[]> {
-	return apiRequest<Category[]>('/categories/bulk', {
-		method: 'POST',
+	return apiRequest<Category[]>("/categories/bulk", {
+		method: "POST",
 		body: JSON.stringify({ items }),
 	});
 }
 
 export async function deleteCategoriesBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/categories', {
-		method: 'DELETE',
+	return apiRequest<void>("/categories", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
 
 // ===== Tags API =====
 export async function getTagsApi(): Promise<Tag[]> {
-	const data = await apiRequest<Tag[]>('/tags');
+	const data = await apiRequest<Tag[]>("/tags");
 	return data.map((item) => TagSchema.parse(item));
 }
 
 export async function getTagsWithUsageApi(): Promise<TagWithUsage[]> {
-	const data = await apiRequest<TagWithUsage[]>('/tags/with-usage');
+	const data = await apiRequest<TagWithUsage[]>("/tags/with-usage");
 	return data.map((item) => TagWithUsageSchema.parse(item));
 }
 
@@ -698,37 +625,37 @@ export async function getTagApi(id: number): Promise<Tag> {
 }
 
 export async function createTagApi(data: CreateTagRequest): Promise<Tag> {
-	const result = await apiRequest<Tag>('/tags', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<Tag>("/tags", {
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return TagSchema.parse(result);
 }
 
 export async function updateTagApi(id: number, data: UpdateTagRequest): Promise<Tag> {
 	const result = await apiRequest<Tag>(`/tags/${id}`, {
-		method: 'PUT',
-		body: JSON.stringify(data)
+		method: "PUT",
+		body: JSON.stringify(data),
 	});
 	return TagSchema.parse(result);
 }
 
 export async function deleteTagApi(id: number): Promise<void> {
 	return apiRequest<void>(`/tags/${id}`, {
-		method: 'DELETE'
+		method: "DELETE",
 	});
 }
 
 export async function createTagsBulkApi(items: CreateTagRequest[]): Promise<Tag[]> {
-	return apiRequest<Tag[]>('/tags/bulk', {
-		method: 'POST',
+	return apiRequest<Tag[]>("/tags/bulk", {
+		method: "POST",
 		body: JSON.stringify({ items }),
 	});
 }
 
 export async function deleteTagsBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/tags', {
-		method: 'DELETE',
+	return apiRequest<void>("/tags", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
@@ -741,46 +668,30 @@ export async function getProductUnitTagsApi(productUnitId: number): Promise<Tag[
 
 export async function setProductUnitTagsApi(
 	productUnitId: number,
-	tagIds: number[]
+	tagIds: number[],
 ): Promise<void> {
 	return apiRequest<void>(`/product-units/${productUnitId}/tags`, {
-		method: 'PUT',
-		body: JSON.stringify({ tag_ids: tagIds })
+		method: "PUT",
+		body: JSON.stringify({ tag_ids: tagIds }),
 	});
 }
 
 export async function addProductUnitTagApi(productUnitId: number, tagId: number): Promise<void> {
 	return apiRequest<void>(`/product-units/${productUnitId}/tags/${tagId}`, {
-		method: 'POST'
+		method: "POST",
 	});
 }
 
-export async function removeProductUnitTagApi(
-	productUnitId: number,
-	tagId: number
-): Promise<void> {
+export async function removeProductUnitTagApi(productUnitId: number, tagId: number): Promise<void> {
 	return apiRequest<void>(`/product-units/${productUnitId}/tags/${tagId}`, {
-		method: 'DELETE'
+		method: "DELETE",
 	});
 }
 
 // ===== Users API =====
 
-export async function getUsersApi(params?: {
-	page?: number;
-	pageSize?: number;
-	search?: string;
-	searchKey?: string;
-	sortBy?: string;
-	sortOrder?: number;
-}): Promise<PaginatedUserResponse> {
-	const query = new URLSearchParams();
-	if (params?.page) query.append('page', params.page.toString());
-	if (params?.pageSize) query.append('page_size', params.pageSize.toString());
-	if (params?.search) query.append('search', params.search);
-	if (params?.searchKey) query.append('search_key', params.searchKey);
-	if (params?.sortBy) query.append('sort_by', params.sortBy);
-	if (params?.sortOrder) query.append('sort_order', params.sortOrder.toString());
+export async function getUsersApi(params?: ListParams): Promise<PaginatedUserResponse> {
+	const query = listQuery(params);
 
 	const data = await apiRequest<PaginatedUserResponse>(`/users?${query.toString()}`);
 	return PaginatedUserSchema.parse(data);
@@ -792,28 +703,28 @@ export async function getUserApi(id: number): Promise<User> {
 }
 
 export async function createUserApi(data: CreateUserRequest): Promise<User> {
-	return apiRequest<User>('/users', {
-		method: 'POST',
+	return apiRequest<User>("/users", {
+		method: "POST",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function updateUserApi(id: number, data: UpdateUserRequest): Promise<User> {
 	return apiRequest<User>(`/users/${id}`, {
-		method: 'PUT',
+		method: "PUT",
 		body: JSON.stringify(data),
 	});
 }
 
 export async function deleteUserApi(id: number): Promise<void> {
 	return apiRequest<void>(`/users/${id}`, {
-		method: 'DELETE',
+		method: "DELETE",
 	});
 }
 
 export async function deleteUsersBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/users', {
-		method: 'DELETE',
+	return apiRequest<void>("/users", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
@@ -822,12 +733,12 @@ export async function deleteUsersBulkApi(ids: number[]): Promise<void> {
 
 // Customer Groups
 export async function getCustomerGroupsApi(): Promise<CustomerGroup[]> {
-	const data = await apiRequest<CustomerGroup[]>('/customer-groups');
+	const data = await apiRequest<CustomerGroup[]>("/customer-groups");
 	return data.map((item) => CustomerGroupSchema.parse(item));
 }
 
 export async function getCustomerGroupsWithHierarchyApi(): Promise<CustomerGroup[]> {
-	const data = await apiRequest<CustomerGroup[]>('/customer-groups/hierarchy');
+	const data = await apiRequest<CustomerGroup[]>("/customer-groups/hierarchy");
 	return data.map((item) => CustomerGroupSchema.parse(item));
 }
 
@@ -847,49 +758,51 @@ export async function getCustomerGroupDescendantsApi(id: number): Promise<Custom
 }
 
 export async function createCustomerGroupApi(
-	data: CreateCustomerGroupRequest
+	data: CreateCustomerGroupRequest,
 ): Promise<CustomerGroup> {
-	const result = await apiRequest<CustomerGroup>('/customer-groups', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<CustomerGroup>("/customer-groups", {
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return CustomerGroupSchema.parse(result);
 }
 
 export async function updateCustomerGroupApi(
 	id: number,
-	data: UpdateCustomerGroupRequest
+	data: UpdateCustomerGroupRequest,
 ): Promise<CustomerGroup> {
 	const result = await apiRequest<CustomerGroup>(`/customer-groups/${id}`, {
-		method: 'PUT',
-		body: JSON.stringify(data)
+		method: "PUT",
+		body: JSON.stringify(data),
 	});
 	return CustomerGroupSchema.parse(result);
 }
 
 export async function deleteCustomerGroupApi(id: number): Promise<void> {
 	return apiRequest<void>(`/customer-groups/${id}`, {
-		method: 'DELETE'
+		method: "DELETE",
 	});
 }
 
-export async function createCustomerGroupsBulkApi(items: CreateCustomerGroupRequest[]): Promise<CustomerGroup[]> {
-	return apiRequest<CustomerGroup[]>('/customer-groups/bulk', {
-		method: 'POST',
+export async function createCustomerGroupsBulkApi(
+	items: CreateCustomerGroupRequest[],
+): Promise<CustomerGroup[]> {
+	return apiRequest<CustomerGroup[]>("/customer-groups/bulk", {
+		method: "POST",
 		body: JSON.stringify({ items }),
 	});
 }
 
 export async function deleteCustomerGroupsBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/customer-groups', {
-		method: 'DELETE',
+	return apiRequest<void>("/customer-groups", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
 
 // Tier Prices
 export async function getTierPricesApi(productUnitId?: number): Promise<TierPrice[]> {
-	const query = productUnitId ? `?product_unit_id=${productUnitId}` : '';
+	const query = productUnitId ? `?product_unit_id=${productUnitId}` : "";
 	const data = await apiRequest<TierPrice[]>(`/tier-prices${query}`);
 	return data.map((item) => TierPriceSchema.parse(item));
 }
@@ -900,43 +813,43 @@ export async function getTierPriceApi(id: number): Promise<TierPrice> {
 }
 
 export async function createTierPriceApi(data: CreateTierPriceRequest): Promise<TierPrice> {
-	const result = await apiRequest<TierPrice>('/tier-prices', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<TierPrice>("/tier-prices", {
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return TierPriceSchema.parse(result);
 }
 
 export async function batchCreateTierPricesApi(
-	data: BatchCreateTierPricesRequest
+	data: BatchCreateTierPricesRequest,
 ): Promise<TierPrice[]> {
-	const result = await apiRequest<TierPrice[]>('/tier-prices/batch', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<TierPrice[]>("/tier-prices/batch", {
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return result.map((item) => TierPriceSchema.parse(item));
 }
 
 export async function updateTierPriceApi(
 	id: number,
-	data: UpdateTierPriceRequest
+	data: UpdateTierPriceRequest,
 ): Promise<TierPrice> {
 	const result = await apiRequest<TierPrice>(`/tier-prices/${id}`, {
-		method: 'PUT',
-		body: JSON.stringify(data)
+		method: "PUT",
+		body: JSON.stringify(data),
 	});
 	return TierPriceSchema.parse(result);
 }
 
 export async function deleteTierPriceApi(id: number): Promise<void> {
 	return apiRequest<void>(`/tier-prices/${id}`, {
-		method: 'DELETE'
+		method: "DELETE",
 	});
 }
 
 export async function deleteTierPricesBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/tier-prices', {
-		method: 'DELETE',
+	return apiRequest<void>("/tier-prices", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
@@ -949,14 +862,14 @@ export async function getPricingRulesApi(params?: {
 	scope_id?: number;
 }): Promise<PricingRule[]> {
 	const query = new URLSearchParams();
-	if (params?.target_type) query.append('target_type', params.target_type);
-	if (params?.target_id) query.append('target_id', params.target_id.toString());
-	if (params?.scope) query.append('scope', params.scope);
-	if (params?.scope_id) query.append('scope_id', params.scope_id.toString());
+	if (params?.target_type) query.append("target_type", params.target_type);
+	if (params?.target_id) query.append("target_id", params.target_id.toString());
+	if (params?.scope) query.append("scope", params.scope);
+	if (params?.scope_id) query.append("scope_id", params.scope_id.toString());
 
 	const queryString = query.toString();
 	const data = await apiRequest<PricingRule[]>(
-		`/pricing-rules${queryString ? '?' + queryString : ''}`
+		`/pricing-rules${queryString ? "?" + queryString : ""}`,
 	);
 	return data.map((item) => PricingRuleSchema.parse(item));
 }
@@ -967,72 +880,75 @@ export async function getPricingRuleApi(id: number): Promise<PricingRule> {
 }
 
 export async function createPricingRuleApi(data: CreatePricingRuleRequest): Promise<PricingRule> {
-	const result = await apiRequest<PricingRule>('/pricing-rules', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<PricingRule>("/pricing-rules", {
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return PricingRuleSchema.parse(result);
 }
 
 export async function updatePricingRuleApi(
 	id: number,
-	data: UpdatePricingRuleRequest
+	data: UpdatePricingRuleRequest,
 ): Promise<PricingRule> {
 	const result = await apiRequest<PricingRule>(`/pricing-rules/${id}`, {
-		method: 'PUT',
-		body: JSON.stringify(data)
+		method: "PUT",
+		body: JSON.stringify(data),
 	});
 	return PricingRuleSchema.parse(result);
 }
 
 export async function deletePricingRuleApi(id: number): Promise<void> {
 	return apiRequest<void>(`/pricing-rules/${id}`, {
-		method: 'DELETE'
+		method: "DELETE",
 	});
 }
 
-export async function createPricingRulesBulkApi(items: CreatePricingRuleRequest[]): Promise<PricingRule[]> {
-	return apiRequest<PricingRule[]>('/pricing-rules/bulk', {
-		method: 'POST',
+export async function createPricingRulesBulkApi(
+	items: CreatePricingRuleRequest[],
+): Promise<PricingRule[]> {
+	return apiRequest<PricingRule[]>("/pricing-rules/bulk", {
+		method: "POST",
 		body: JSON.stringify({ items }),
 	});
 }
 
 export async function deletePricingRulesBulkApi(ids: number[]): Promise<void> {
-	return apiRequest<void>('/pricing-rules', {
-		method: 'DELETE',
+	return apiRequest<void>("/pricing-rules", {
+		method: "DELETE",
 		body: JSON.stringify({ ids }),
 	});
 }
 
 // Price Calculation
 export async function calculatePriceApi(
-	data: CalculatePriceRequest
+	data: CalculatePriceRequest,
+	signal?: AbortSignal,
 ): Promise<PriceCalculationResponse> {
-	const result = await apiRequest<PriceCalculationResponse>('/pricing/calculate', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<PriceCalculationResponse>("/pricing/calculate", {
+		signal,
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return PriceCalculationResponseSchema.parse(result);
 }
 
 export async function calculatePriceDetailedApi(
-	data: CalculatePriceRequest
+	data: CalculatePriceRequest,
 ): Promise<DetailedPriceCalculationResponse> {
-	const result = await apiRequest<DetailedPriceCalculationResponse>('/pricing/calculate-detailed', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<DetailedPriceCalculationResponse>("/pricing/calculate-detailed", {
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return DetailedPriceCalculationResponseSchema.parse(result);
 }
 
 export async function calculateBatchPricesApi(
-	data: BatchCalculatePriceRequest
+	data: BatchCalculatePriceRequest,
 ): Promise<BatchPriceCalculationResponse> {
-	const result = await apiRequest<BatchPriceCalculationResponse>('/pricing/calculate-batch', {
-		method: 'POST',
-		body: JSON.stringify(data)
+	const result = await apiRequest<BatchPriceCalculationResponse>("/pricing/calculate-batch", {
+		method: "POST",
+		body: JSON.stringify(data),
 	});
 	return BatchPriceCalculationResponseSchema.parse(result);
 }
-

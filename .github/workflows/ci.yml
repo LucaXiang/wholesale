@@ -1,0 +1,85 @@
+name: Retail
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: retail_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d retail_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:local_ci_only@127.0.0.1:5432/retail_test
+      SQLX_OFFLINE: "true"
+      VITE_API_URL: http://127.0.0.1:3000/api
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install pinned tools
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          rustup show active-toolchain
+      - name: Frontend
+        run: |
+          pnpm peers check
+          pnpm format:check
+          pnpm lint
+          pnpm check
+          pnpm test
+          pnpm build
+          pnpm exec vite build --mode test
+      - name: API and database
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked -p api-server --all-targets -- -D warnings
+          cargo test --locked -p api-server
+          cargo build --locked -p api-server
+      - name: Browser smoke test
+        run: |
+          JWT_SECRET="$(openssl rand -hex 32)" target/debug/api-server &
+          api=$!
+          pnpm exec vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:3000/api/health
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f api-server/demo.sql
+          curl --retry 20 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:4173/ -o /dev/null
+          pnpm test:browser
+          RETAIL_TEST_URL=http://127.0.0.1:4173 pnpm test:retail
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SQLX_OFFLINE: "true"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Build Tauri and test receipt transport
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          pnpm tauri build --debug --no-bundle
+          cargo test --locked -p crab-retail --lib

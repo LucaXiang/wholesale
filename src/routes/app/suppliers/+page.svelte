@@ -1,10 +1,17 @@
 <script lang="ts">
+	import * as Dialog from "#lib/components/ui/dialog/index.ts";
+	import { auth, hasPermission } from "#lib/auth/auth.ts";
+	const can = (action: string) => hasPermission("suppliers:" + action, $auth.permissions);
+	let detail = $state<Supplier | null>(null);
+	import { resolve } from "$app/paths";
+	import type { RouteId } from "$app/types";
+
 	import { onMount, untrack } from "svelte";
-	import { page } from "$app/stores";
+	import { page } from "$app/state";
 	import { goto } from "$app/navigation";
-	import * as Card from "$lib/components/ui/card";
-	import { Button } from "$lib/components/ui/button";
-	import * as AlertDialog from "$lib/components/ui/alert-dialog";
+	import * as Card from "#lib/components/ui/card/index.ts";
+	import { Button } from "#lib/components/ui/button/index.ts";
+	import * as AlertDialog from "#lib/components/ui/alert-dialog/index.ts";
 	import { Plus, LoaderCircle, Trash2, FileDown } from "@lucide/svelte";
 	import {
 		getSuppliersApi,
@@ -15,16 +22,19 @@
 		createSuppliersBulkApi,
 		type Supplier,
 		type CreateSupplierRequest,
-	} from "$lib/api/client";
+	} from "#lib/api/client.ts";
 	import { toast } from "svelte-sonner";
-	import DataTable from "$lib/components/custom/data-table/data-table.svelte";
-	import DataTableCheckbox from "$lib/components/custom/data-table/table-checkbox-adapter.svelte";
-	import DataTableHeaderCheckbox from "$lib/components/custom/data-table/table-header-checkbox-adapter.svelte";
-	import { TableState } from "$lib/components/custom/data-table/table-state.svelte";
-	import { TableOperations, type CsvFieldConfig } from "$lib/components/custom/data-table/table-operations.svelte";
-	import SupplierActionsAdapter from "./actions-adapter/+page.svelte";
-	import CsvImportMenu from "$lib/components/custom/csv-import-menu.svelte";
-	import SupplierFormDialog from "$lib/components/custom/supplier-form-dialog.svelte";
+	import DataTable from "#lib/components/custom/data-table/data-table.svelte";
+	import DataTableCheckbox from "#lib/components/custom/data-table/table-checkbox-adapter.svelte";
+	import DataTableHeaderCheckbox from "#lib/components/custom/data-table/table-header-checkbox-adapter.svelte";
+	import { TableState } from "#lib/components/custom/data-table/table-state.svelte.ts";
+	import {
+		TableOperations,
+		type CsvFieldConfig,
+	} from "#lib/components/custom/data-table/table-operations.svelte.ts";
+	import SupplierActionsAdapter from "#lib/components/custom/row-actions.svelte";
+	import CsvImportMenu from "#lib/components/custom/csv-import-menu.svelte";
+	import SupplierFormDialog from "#lib/components/custom/supplier-form-dialog.svelte";
 
 	// Page configuration key for localStorage
 	const PAGE_KEY = "suppliers";
@@ -246,7 +256,9 @@
 	});
 
 	// Create/Edit Dialog State
-	let isDialogOpen = $state(false);
+	let isDialogOpen = $state(
+		untrack(() => can("create") && page.url.searchParams.get("action") === "create"),
+	);
 	let isSaving = $state(false);
 	let editingSupplier = $state<Supplier | null>(null);
 
@@ -265,7 +277,7 @@
 			headerComponent: DataTableHeaderCheckbox,
 			headerClass: "w-[60px]",
 			class: "w-[60px]",
-			sticky: "left",
+			sticky: "left" as const,
 		},
 		{
 			key: "name",
@@ -317,7 +329,7 @@
 			title: "操作",
 			sortable: false,
 			renderComponent: SupplierActionsAdapter,
-			sticky: "right",
+			sticky: "right" as const,
 		},
 	];
 
@@ -326,14 +338,12 @@
 			...s,
 			onEdit: () => openEditDialog(s),
 			onDelete: () => openDeleteDialog(s),
-			onView: () => handleView(s),
+			resource: "suppliers",
+			onView: () => {
+				detail = s;
+			},
 		})),
 	);
-
-	function handleView(supplier: Supplier) {
-		toast.info(`查看供应商: ${supplier.name}`);
-		// Implement view logic here
-	}
 
 	function openCreateDialog() {
 		editingSupplier = null;
@@ -359,7 +369,7 @@
 			tableState.load();
 		} catch (error) {
 			console.error(error);
-			toast.error("保存失败: " + (error as any).message);
+			toast.error("保存失败: " + (error instanceof Error ? error.message : String(error)));
 		} finally {
 			isSaving = false;
 		}
@@ -380,7 +390,7 @@
 			tableState.load();
 		} catch (error) {
 			console.error(error);
-			toast.error("删除失败: " + (error as any).message);
+			toast.error("删除失败: " + (error instanceof Error ? error.message : String(error)));
 		} finally {
 			isDeleting = false;
 		}
@@ -394,19 +404,25 @@
 	// Sync dialog state to URL (watch dialog state changes)
 	$effect(() => {
 		// Use untrack to read current URL without creating dependency
-		const currentAction = untrack(() => $page.url.searchParams.get("action"));
-		const shouldHaveAction = isDialogOpen;
+		const currentAction = untrack(() => page.url.searchParams.get("action"));
+		const shouldHaveAction = isDialogOpen && !editingSupplier;
 		const hasAction = currentAction === "create";
 
 		// Only update URL if state is inconsistent
 		if (shouldHaveAction && !hasAction) {
 			const url = new URL(window.location.href);
 			url.searchParams.set("action", "create");
-			goto(url.toString(), { replaceState: true, noScroll: true, keepFocus: true });
+			goto(resolve((url.pathname + url.search + url.hash) as RouteId), {
+				replace: true,
+				shallow: true,
+			});
 		} else if (!shouldHaveAction && hasAction) {
 			const url = new URL(window.location.href);
 			url.searchParams.delete("action");
-			goto(url.toString(), { replaceState: true, noScroll: true, keepFocus: true });
+			goto(resolve((url.pathname + url.search + url.hash) as RouteId), {
+				replace: true,
+				shallow: true,
+			});
 		}
 	});
 
@@ -443,20 +459,20 @@
 			<h1 class="text-2xl font-bold tracking-tight">供应商管理</h1>
 			<p class="text-muted-foreground">管理所有的供应商信息</p>
 		</div>
-        
-        <div class="flex items-center gap-2">  
-            <Button onclick={openCreateDialog}>
-				<Plus class="mr-2 h-4 w-4" />
-				新增供应商
-			</Button>
-            <CsvImportMenu 
-                templateData={tableOps.templateData} 
-                onImport={(data) => tableOps.handleImport(data)} 
-                onExportAll={() => tableOps.handleExportAll()}
-            />
-        </div>
+
+		<div class="flex items-center gap-2">
+			{#if can("create")}<Button onclick={openCreateDialog}>
+					<Plus class="mr-2 h-4 w-4" />
+					新增供应商
+				</Button>{/if}
+			<CsvImportMenu
+				templateData={tableOps.templateData}
+				onImport={can("create") ? (data) => tableOps.handleImport(data) : undefined}
+				onExportAll={() => tableOps.handleExportAll()}
+			/>
+		</div>
 	</div>
-    
+
 	<Card.Root>
 		<Card.Content class="p-4">
 			<DataTable
@@ -489,14 +505,14 @@
 								<FileDown class="mr-2 h-4 w-4" />
 								导出选中 ({tableState.selected.length})
 							</Button>
-							<Button
-								variant="destructive"
-								size="sm"
-								onclick={() => tableOps.handleBulkDelete()}
-							>
-								<Trash2 class="mr-2 h-4 w-4" />
-								批量删除 ({tableState.selected.length})
-							</Button>
+							{#if can("delete")}<Button
+									variant="destructive"
+									size="sm"
+									onclick={() => tableOps.handleBulkDelete()}
+								>
+									<Trash2 class="mr-2 h-4 w-4" />
+									批量删除 ({tableState.selected.length})
+								</Button>{/if}
 						</div>
 					{/if}
 				{/snippet}
@@ -551,7 +567,11 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>取消</AlertDialog.Cancel>
-			<Button variant="destructive" onclick={() => tableOps.handleBulkDelete()} disabled={tableOps.isBulkDeleting}>
+			<Button
+				variant="destructive"
+				onclick={() => tableOps.handleBulkDelete()}
+				disabled={tableOps.isBulkDeleting}
+			>
 				{#if tableOps.isBulkDeleting}
 					<LoaderCircle class="mr-2 h-4 w-4 animate-spin" />
 					删除中...
@@ -562,3 +582,27 @@
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
+
+<Dialog.Root
+	open={detail !== null}
+	onOpenChange={(v) => {
+		if (!v) detail = null;
+	}}
+>
+	<Dialog.Content>
+		{#if detail}
+			<Dialog.Header>
+				<Dialog.Title>{detail.name}</Dialog.Title>
+				<Dialog.Description>供应商详情</Dialog.Description>
+			</Dialog.Header>
+			<dl class="divide-y text-sm">
+				{#each columns.filter((c) => c.value) as col (col.key)}
+					<div class="flex justify-between gap-4 py-3">
+						<dt class="text-muted-foreground shrink-0">{col.title}</dt>
+						<dd class="text-right break-all">{col.value?.(detail)}</dd>
+					</div>
+				{/each}
+			</dl>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>

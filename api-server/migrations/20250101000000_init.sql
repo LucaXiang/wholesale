@@ -25,13 +25,28 @@ CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
-    permissions JSONB NOT NULL DEFAULT '[]',
+    permissions JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(permissions) = 'array' AND NOT jsonb_path_exists(permissions, '$[*] ? (@.type() != "string")')),
     is_active BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_users_username ON users(username);
+CREATE TABLE sessions (
+    id UUID PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX sessions_by_user ON sessions(user_id);
+CREATE INDEX sessions_by_expiry ON sessions(expires_at);
+CREATE FUNCTION revoke_sessions() RETURNS TRIGGER AS $$
+BEGIN
+    DELETE FROM sessions WHERE user_id = NEW.id;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER revoke_sessions AFTER UPDATE OF permissions, password_hash, is_active
+    ON users FOR EACH ROW EXECUTE FUNCTION revoke_sessions();
+
 CREATE INDEX idx_users_permissions ON users USING gin(permissions);
 
 CREATE TRIGGER update_users_updated_at
@@ -150,9 +165,9 @@ CREATE TABLE products (
     barcode VARCHAR(100) UNIQUE,
     description TEXT,
     tax_rate INTEGER NOT NULL CHECK (tax_rate >= 0 AND tax_rate <= 100),
-    price DECIMAL(10, 2) NOT NULL,
-    cost_price DECIMAL(10, 2) NOT NULL DEFAULT 0,
-    stock_quantity INTEGER NOT NULL DEFAULT 0,
+    price DECIMAL(10, 2) NOT NULL CHECK (price >= 0),
+    cost_price DECIMAL(10, 2) NOT NULL DEFAULT 0 CHECK (cost_price >= 0),
+    stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK (stock_quantity >= 0),
     sub_category VARCHAR(100),
     base_unit VARCHAR(20) NOT NULL DEFAULT '个',
     is_active BOOLEAN NOT NULL DEFAULT true,
@@ -162,10 +177,7 @@ CREATE TABLE products (
 
 CREATE INDEX idx_products_supplier_id ON products(supplier_id);
 CREATE INDEX idx_products_category_id ON products(category_id);
-CREATE INDEX idx_products_sku ON products(sku);
 CREATE INDEX idx_products_is_active ON products(is_active);
-CREATE INDEX idx_products_product_id ON products(product_id);
-CREATE INDEX idx_products_barcode ON products(barcode);
 CREATE INDEX idx_products_cost_price ON products(cost_price);
 CREATE INDEX idx_products_active_created ON products(is_active, created_at DESC);
 CREATE INDEX idx_products_category_sub ON products(category_id, sub_category) WHERE sub_category IS NOT NULL;
@@ -182,16 +194,16 @@ CREATE TRIGGER update_products_updated_at
 CREATE TABLE product_units (
     id BIGSERIAL PRIMARY KEY,
     product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-    unit_name VARCHAR(20) NOT NULL,
+    unit_name VARCHAR(20) NOT NULL CHECK (btrim(unit_name) <> ''),
     barcode VARCHAR(100),
     conversion_factor DECIMAL(12, 4) NOT NULL CHECK (conversion_factor > 0),
     level INT NOT NULL DEFAULT 0,
     description VARCHAR(100),
-    price_multiplier DECIMAL(10, 4) DEFAULT 1.0 CHECK (price_multiplier > 0),
-    is_purchasable BOOLEAN DEFAULT true,
-    is_salable BOOLEAN DEFAULT true,
-    is_default BOOLEAN DEFAULT false,
-    is_active BOOLEAN DEFAULT true,
+    price_multiplier DECIMAL(10, 4) NOT NULL DEFAULT 1.0 CHECK (price_multiplier > 0),
+    is_purchasable BOOLEAN NOT NULL DEFAULT true,
+    is_salable BOOLEAN NOT NULL DEFAULT true,
+    is_default BOOLEAN NOT NULL DEFAULT false,
+    is_active BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(product_id, unit_name),
@@ -200,8 +212,7 @@ CREATE TABLE product_units (
 
 CREATE INDEX idx_product_units_product_id ON product_units(product_id);
 CREATE INDEX idx_product_units_level ON product_units(level);
-CREATE INDEX idx_product_units_barcode ON product_units(barcode) WHERE barcode IS NOT NULL;
-CREATE INDEX idx_product_units_is_default ON product_units(is_default);
+CREATE UNIQUE INDEX one_default_unit ON product_units(product_id) WHERE is_default AND is_active;
 CREATE INDEX idx_product_units_is_active ON product_units(is_active);
 
 CREATE TRIGGER update_product_units_updated_at
@@ -220,7 +231,6 @@ CREATE TABLE tags (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_tags_name ON tags(name);
 CREATE INDEX idx_tags_is_active ON tags(is_active);
 CREATE INDEX idx_tags_is_system ON tags(is_system);
 
@@ -237,26 +247,75 @@ CREATE TABLE product_unit_tags (
     PRIMARY KEY (product_unit_id, tag_id)
 );
 
-CREATE INDEX idx_product_unit_tags_unit ON product_unit_tags(product_unit_id);
 CREATE INDEX idx_product_unit_tags_tag ON product_unit_tags(tag_id);
+
+-- 每个收款请求唯一。小票、退款和重试都依据成交时的快照。
+CREATE TABLE retail_sales (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    request_id UUID NOT NULL UNIQUE,
+    request JSONB NOT NULL,
+    operator_id BIGINT NOT NULL,
+    cashier TEXT NOT NULL,
+    customer_name TEXT NOT NULL,
+    payment TEXT NOT NULL CHECK (payment IN ('cash','card')),
+    total NUMERIC(22,2) NOT NULL CHECK (total > 0),
+    received NUMERIC(22,2) NOT NULL CHECK (received >= total AND (payment='cash' OR received=total)),
+    change_due NUMERIC(22,2) GENERATED ALWAYS AS (received-total) STORED NOT NULL,
+    lines JSONB NOT NULL CHECK (jsonb_array_length(lines) BETWEEN 1 AND 50),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    refunded_at TIMESTAMPTZ,
+    refunded_by TEXT,
+    refund_reason TEXT,
+    CHECK ((refunded_at IS NULL AND refunded_by IS NULL AND refund_reason IS NULL)
+        OR (refunded_at IS NOT NULL AND refunded_by IS NOT NULL AND refund_reason IS NOT NULL))
+);
+CREATE INDEX retail_sales_time ON retail_sales(created_at);
+CREATE INDEX retail_refund_time ON retail_sales(refunded_at) WHERE refunded_at IS NOT NULL;
 
 -- Inventory Records Table
 CREATE TABLE inventory_records (
     id BIGSERIAL PRIMARY KEY,
+    sale_id BIGINT REFERENCES retail_sales(id),
+    reversal_of BIGINT UNIQUE REFERENCES inventory_records(id),
+    CHECK ((reversal_of IS NULL AND (sale_id IS NULL OR record_type='OUT')) OR
+           (reversal_of IS NOT NULL AND sale_id IS NOT NULL AND record_type='IN')),
     product_id BIGINT NOT NULL REFERENCES products(id),
+    product_unit_id BIGINT REFERENCES product_units(id) ON DELETE RESTRICT,
     record_type VARCHAR(10) NOT NULL CHECK (record_type IN ('IN', 'OUT')),
     quantity INTEGER NOT NULL CHECK (quantity > 0),
-    unit_price DECIMAL(10, 2) NOT NULL,
-    total_price DECIMAL(12, 2) NOT NULL,
+    unit_name VARCHAR(20) NOT NULL,
+    factor NUMERIC(12,4) NOT NULL CHECK (factor > 0 AND mod(quantity * factor, 1) = 0),
+    base_quantity INTEGER GENERATED ALWAYS AS ((quantity * factor)::INTEGER) STORED NOT NULL,
+    unit_price NUMERIC(10,2) NOT NULL CHECK (unit_price >= 0),
+    total_price NUMERIC(20,2) GENERATED ALWAYS AS (quantity * unit_price) STORED NOT NULL,
+    stock_before INTEGER NOT NULL,
+    cost_before NUMERIC(10,2) NOT NULL,
     cost_after_transaction DECIMAL(10, 2),
     note TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_inventory_records_product_id ON inventory_records(product_id);
+CREATE UNIQUE INDEX sale_inventory_unit ON inventory_records(sale_id, product_unit_id, record_type)
+    WHERE sale_id IS NOT NULL;
+
+-- Only the replay trigger can change cost and balance snapshots of booked retail movements.
+CREATE FUNCTION protect_sale_movement() RETURNS TRIGGER AS $$
+BEGIN
+    IF OLD.sale_id IS NOT NULL THEN
+        RAISE EXCEPTION 'Booked movement' USING ERRCODE='23514', CONSTRAINT='booked_movement';
+    END IF;
+    IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER protect_sale BEFORE DELETE OR UPDATE OF sale_id, product_unit_id, product_id,
+    reversal_of, quantity, unit_price, unit_name, factor, record_type, note ON inventory_records
+    FOR EACH ROW EXECUTE FUNCTION protect_sale_movement();
+
+CREATE INDEX idx_inventory_records_product_id ON inventory_records(product_id, id);
 CREATE INDEX idx_inventory_records_record_type ON inventory_records(record_type);
-CREATE INDEX idx_inventory_records_created_at ON inventory_records(created_at DESC);
+CREATE INDEX idx_inventory_records_created_at ON inventory_records(created_at DESC, id DESC);
 CREATE INDEX idx_inventory_product_type_date ON inventory_records(product_id, record_type, created_at DESC);
 
 CREATE TRIGGER update_inventory_records_updated_at
@@ -322,54 +381,77 @@ CREATE TRIGGER update_pricing_rules_updated_at
 -- 4. Advanced Functions & Triggers
 
 -- Function: Auto-update product cost price (Moving Weighted Average)
-CREATE OR REPLACE FUNCTION update_product_cost_price()
-RETURNS TRIGGER AS $$
-DECLARE
-    current_stock INTEGER;
-    current_cost DECIMAL(10, 2);
-    new_avg_cost DECIMAL(10, 2);
+-- 每条记录保存成交单位及换算率。后续修改包装规格不会改写历史。
+-- API 在分配流水号前锁住商品行，同一商品按 id 串行入账。
+CREATE FUNCTION prepare_inventory_record() RETURNS TRIGGER AS $$
 BEGIN
-    -- Only update for IN records
-    IF NEW.record_type = 'IN' THEN
-        -- Get current stock and cost
-        SELECT stock_quantity, cost_price
-        INTO current_stock, current_cost
-        FROM products
-        WHERE id = NEW.product_id;
-
-        -- Calculate moving weighted average
-        -- Formula: new_avg_cost = (current_stock * current_cost + new_qty * new_unit_price) / (current_stock + new_qty)
-        IF current_stock + NEW.quantity > 0 THEN
-            new_avg_cost := (current_stock * current_cost + NEW.quantity * NEW.unit_price) / (current_stock + NEW.quantity);
-        ELSE
-            new_avg_cost := NEW.unit_price;
-        END IF;
-
-        -- Update product cost price
-        UPDATE products
-        SET cost_price = new_avg_cost
-        WHERE id = NEW.product_id;
-
-        -- Save snapshot to inventory_records
-        NEW.cost_after_transaction := new_avg_cost;
+    IF NEW.reversal_of IS NOT NULL THEN
+        SELECT unit_name, factor INTO NEW.unit_name, NEW.factor FROM inventory_records
+        WHERE id=NEW.reversal_of AND sale_id=NEW.sale_id AND record_type='OUT'
+          AND product_id=NEW.product_id AND product_unit_id=NEW.product_unit_id
+          AND quantity=NEW.quantity AND unit_price=NEW.unit_price;
+    ELSIF NEW.product_unit_id IS NULL THEN
+        SELECT base_unit, 1 INTO NEW.unit_name, NEW.factor
+        FROM products WHERE id = NEW.product_id AND is_active;
     ELSE
-        -- For OUT records, just snapshot the current cost
-        SELECT cost_price
-        INTO current_cost
-        FROM products
-        WHERE id = NEW.product_id;
-
-        NEW.cost_after_transaction := current_cost;
+        SELECT unit_name, conversion_factor INTO NEW.unit_name, NEW.factor
+        FROM product_units
+        WHERE id = NEW.product_unit_id AND product_id = NEW.product_id AND is_active
+          AND CASE NEW.record_type WHEN 'IN' THEN is_purchasable ELSE is_salable END
+        FOR SHARE;
     END IF;
-
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Invalid inventory unit' USING ERRCODE = '23514', CONSTRAINT = 'inventory_unit';
+    END IF;
+    SELECT stock_quantity, cost_price INTO NEW.stock_before, NEW.cost_before
+    FROM products WHERE id = NEW.product_id FOR UPDATE;
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trigger_update_cost_price
-    BEFORE INSERT ON inventory_records
-    FOR EACH ROW
-    EXECUTE FUNCTION update_product_cost_price();
+CREATE TRIGGER prepare_inventory BEFORE INSERT ON inventory_records
+    FOR EACH ROW EXECUTE FUNCTION prepare_inventory_record();
+
+-- 新增只计算当笔。历史更正从原快照开始，重算本商品受影响的后续流水。
+CREATE FUNCTION post_inventory() RETURNS TRIGGER AS $$
+DECLARE
+    movement inventory_records%ROWTYPE;
+    origin inventory_records%ROWTYPE;
+    balance INTEGER;
+    avg_cost NUMERIC(10,2);
+BEGIN
+    IF TG_OP = 'INSERT' THEN origin := NEW; ELSE origin := OLD; END IF;
+    balance := origin.stock_before;
+    avg_cost := origin.cost_before;
+    FOR movement IN
+        SELECT * FROM inventory_records
+        WHERE product_id = origin.product_id AND id >= origin.id ORDER BY id
+    LOOP
+        movement.stock_before := balance;
+        movement.cost_before := avg_cost;
+        IF movement.record_type = 'IN' THEN
+            -- 退货按原销售时的成本回库，票面单价保留实际退款金额。
+            avg_cost := (balance * avg_cost + CASE WHEN movement.reversal_of IS NULL THEN movement.total_price
+                ELSE movement.base_quantity * (SELECT cost_before FROM inventory_records WHERE id=movement.reversal_of)
+                END) / (balance + movement.base_quantity);
+            balance := balance + movement.base_quantity;
+        ELSE
+            balance := balance - movement.base_quantity;
+            IF balance < 0 THEN
+                RAISE EXCEPTION 'Insufficient stock' USING ERRCODE = '23514', CONSTRAINT = 'inventory_balance';
+            END IF;
+        END IF;
+        UPDATE inventory_records SET stock_before = movement.stock_before,
+            cost_before = movement.cost_before, cost_after_transaction = avg_cost
+        WHERE id = movement.id;
+    END LOOP;
+    UPDATE products SET stock_quantity = balance, cost_price = avg_cost WHERE id = origin.product_id;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER post_inventory AFTER INSERT OR DELETE OR UPDATE OF record_type, quantity, unit_price
+    ON inventory_records FOR EACH ROW EXECUTE FUNCTION post_inventory();
 
 -- Function: Check customer group hierarchy (Prevent cycles)
 CREATE OR REPLACE FUNCTION check_customer_group_hierarchy()
@@ -429,7 +511,7 @@ BEGIN
     )
     SELECT group_tree.id, group_tree.name, group_tree.level
     FROM group_tree
-    ORDER BY level;
+    ORDER BY group_tree.level;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -449,7 +531,7 @@ BEGIN
     )
     SELECT group_tree.id, group_tree.name, group_tree.level
     FROM group_tree
-    ORDER BY level;
+    ORDER BY group_tree.level;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -503,8 +585,8 @@ CREATE OR REPLACE FUNCTION calculate_pricing_rule_priority()
 RETURNS TRIGGER AS $$
 BEGIN
     -- Priority Logic:
-    -- Group (1-4) + Customer (5-8)
-    -- GLOBAL(1,5) + CATEGORY(2,6) + TAG(3,7) + PRODUCT(4,8)
+    -- Base (0), tier (1), group (2-5), customer (6-9).
+    -- Within each target: GLOBAL < CATEGORY < TAG < PRODUCT.
 
     IF NEW.target_type = 'GROUP' THEN
         CASE NEW.scope
@@ -539,28 +621,18 @@ CREATE OR REPLACE FUNCTION get_applicable_pricing_rules(
     p_category_id BIGINT,
     p_tag_ids BIGINT[]
 )
-RETURNS TABLE(
-    rule_id BIGINT,
-    rule_name VARCHAR,
-    priority INTEGER,
-    modifier_type modifier_type_enum,
-    modifier_value DECIMAL
-) AS $$
-BEGIN
-    RETURN QUERY
-    SELECT
-        pr.id,
-        pr.name,
-        pr.priority,
-        pr.modifier_type,
-        pr.modifier_value
+RETURNS SETOF pricing_rules LANGUAGE sql STABLE AS $$
+    SELECT pr.*
     FROM pricing_rules pr
     WHERE pr.is_active = true
       AND (pr.valid_from IS NULL OR pr.valid_from <= NOW())
       AND (pr.valid_until IS NULL OR pr.valid_until >= NOW())
       AND (
           (pr.target_type = 'CUSTOMER' AND pr.target_id = p_customer_id) OR
-          (pr.target_type = 'GROUP' AND pr.target_id = p_customer_group_id)
+          (pr.target_type = 'GROUP' AND pr.target_id IN (
+              SELECT ancestor.id FROM get_customer_group_ancestors(p_customer_group_id) ancestor
+              JOIN customer_groups g ON g.id=ancestor.id WHERE g.is_active
+          ))
       )
       AND (
           pr.scope = 'GLOBAL' OR
@@ -568,10 +640,8 @@ BEGIN
           (pr.scope = 'TAG' AND pr.scope_id = ANY(p_tag_ids)) OR
           (pr.scope = 'PRODUCT' AND pr.scope_id = p_product_id)
       )
-    ORDER BY pr.priority DESC
-    LIMIT 1;
-END;
-$$ LANGUAGE plpgsql;
+    ORDER BY pr.priority DESC, pr.created_at DESC, pr.id DESC;
+$$;
 
 -- Function: Apply pricing modifier
 CREATE OR REPLACE FUNCTION apply_pricing_modifier(
@@ -597,33 +667,22 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- 5. Seed Data
-
--- Admin User
-INSERT INTO users (username, password_hash, permissions)
-VALUES (
-    'admin',
-    '$2b$12$UEYjQNLfInSTKWfpPHNVbeHe620JLydNVMMJ37u5qRDnlbfKCOGjS',
-    '["*"]'::jsonb
-)
-ON CONFLICT (username) DO NOTHING;
-
--- Default Customer Groups
-INSERT INTO customer_groups (name, description, color) VALUES
-    ('零售客户', '普通零售客户,基础定价', '#6B7280'),
-    ('批发客户', '批量采购客户,批发价', '#3B82F6'),
-    ('VIP客户', '高级客户,享受特殊优惠', '#8B5CF6'),
-    ('企业客户', '企业合作伙伴,定制化定价', '#10B981')
-ON CONFLICT (name) DO NOTHING;
-
--- Default Tags
-INSERT INTO tags (name, color, is_system) VALUES
-    ('新品', '#3B82F6', false),
-    ('热销', '#EF4444', true),
-    ('促销', '#F59E0B', false),
-    ('限量', '#8B5CF6', false),
-    ('推荐', '#10B981', false),
-    ('进口', '#6366F1', false),
-    ('有机', '#059669', false),
-    ('季节限定', '#EC4899', false)
-ON CONFLICT (name) DO NOTHING;
+-- 报价草稿只保存成交快照，不预留库存。
+CREATE TABLE order_drafts (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    customer_id BIGINT REFERENCES customers(id) ON DELETE SET NULL,
+    customer_name VARCHAR(255) NOT NULL,
+    created_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE order_lines (
+    draft_id BIGINT NOT NULL REFERENCES order_drafts(id) ON DELETE CASCADE,
+    position SMALLINT NOT NULL CHECK (position >= 0),
+    product_unit_id BIGINT REFERENCES product_units(id) ON DELETE SET NULL,
+    product_name VARCHAR(255) NOT NULL,
+    unit_name VARCHAR(20) NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_price NUMERIC(18,2) NOT NULL CHECK (unit_price >= 0),
+    PRIMARY KEY (draft_id,position),
+    UNIQUE (draft_id,product_unit_id)
+);

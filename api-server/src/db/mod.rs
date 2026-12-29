@@ -1,12 +1,15 @@
 pub mod models;
 pub mod repositories;
 
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::time::Duration;
 
 /// Create database connection pool with configuration
 pub async fn create_pool(database_url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
-    tracing::info!("Creating database connection pool (max: {})", max_connections);
+    tracing::info!(
+        "Creating database connection pool (max: {})",
+        max_connections
+    );
 
     let pool = PgPoolOptions::new()
         .max_connections(max_connections)
