@@ -36,10 +36,11 @@ The application supports **two deployment modes**:
 
 ### Backend (API Server)
 - **Framework**: Axum 0.8 (Rust async web framework)
-- **Database**: PostgreSQL 16 + SQLx 0.8 (compile-time checked queries)
-- **Authentication**: JWT (jsonwebtoken 9.3) + bcrypt 0.16
+- **Database**: PostgreSQL 16 + SQLx 0.8 (mostly compile-time-checked `sqlx::query_as!` macros; dynamic search/sort uses runtime `query_as` + `QueryBuilder`)
+- **Authentication**: JWT (jsonwebtoken 9.3) + bcrypt 0.17
+- **Money**: rust_decimal for prices/costs
 - **Architecture**: Independent module in `api-server/`, can be deployed standalone
-- **Features**: RESTful API, RBAC permissions, CORS, logging middleware
+- **Features**: RESTful API, RBAC permissions, tiered pricing engine, CORS, logging middleware
 
 ### Desktop
 - **Framework**: Tauri v2
@@ -48,11 +49,14 @@ The application supports **two deployment modes**:
 
 ## Development Commands
 
-### Frontend
+### Frontend / Dev Stack
 ```bash
-pnpm dev              # Frontend dev server only
-pnpm build            # Build frontend
-pnpm check            # Type checking
+pnpm dev              # Full stack: API server + Vite web (node scripts/dev.js full)
+pnpm dev:web          # Vite web only (node scripts/dev.js web)
+pnpm dev:api          # API server only (node scripts/dev.js api)
+pnpm dev:tauri        # tauri dev (Tauri + frontend)
+pnpm build            # Build frontend (vite build → ./build)
+pnpm check            # svelte-check type checking
 pnpm lint             # ESLint
 pnpm format           # Prettier format
 pnpm format:check     # Check formatting
@@ -60,7 +64,7 @@ pnpm format:check     # Check formatting
 
 ### Desktop Application
 ```bash
-pnpm tauri dev        # Start Tauri (embeds API server + frontend)
+pnpm tauri dev        # Start Tauri (Tauri embeds api-server on setup)
 pnpm tauri build      # Build production app
 ```
 
@@ -100,11 +104,10 @@ sqlx migrate add migration_name
   - Global error boundary initialization
   - Application-wide DevTools
 - App layout at `src/routes/app/+layout.svelte`:
-  - Wraps all `/app/*` routes with `MainLayout`
-  - Authentication guards in `+layout.ts` (redirects to `/login` if not authenticated)
-  - Permission checks before route access
-- App routes live under `src/routes/app/*/+page.svelte`: dashboard, inventory, orders, customers, settings, products, suppliers
-- Navigation data centralized in `src/lib/navigation/app-nav.ts`
+  - Wraps all `/app/*` routes with `MainLayout` (`useLayout={true}`)
+  - Auth + permission guards in `src/routes/app/+layout.ts` (`ssr = false`, SPA): redirects to `/login?redirect=…` if not logged in; checks `<segment>:read` and redirects to `defaultAppHref` on insufficient permission
+- App routes under `src/routes/app/*/+page.svelte`: dashboard, products, categories, tags, inventory, suppliers, orders, customers, customer-groups, pricing-rules, quick-query, users, settings. (`orders` is a frontend-only page — no backend route/repository yet.)
+- Navigation data centralized in `src/lib/navigation/app-nav.ts` (`AppNavKey`, `appNavItems`, `allAppNavKeys`, `defaultAppHref = "/app/dashboard"`)
 
 ### Layout System
 
@@ -120,13 +123,14 @@ sqlx migrate add migration_name
 - JWT-based authentication (`api-server/src/services/auth.rs`)
 - POST `/api/auth/login` - Login with username/password, returns JWT token
 - GET `/api/auth/me` - Get current user info (requires Bearer token)
-- Password hashing with bcrypt (cost 12)
-- Token expiration configurable via `JWT_EXPIRATION` env var (default: 86400s)
+- Password hashing with bcrypt `DEFAULT_COST` (cost 12)
+- Token expiration via `JWT_EXPIRATION` env var. Code default (`Config::from_env`/`embedded`) is `3153600000`s (~100 years); `.env.example` sets `86400`.
 
 **Frontend (`src/lib/auth/auth.ts`)**:
-- Svelte writable store with `isLoggedIn` and `permissions` state
-- Persists to localStorage with cross-tab synchronization
-- `login({ permissions })` and `logout()` helper functions
+- Svelte writable store `auth` with `isLoggedIn`, `permissions`, `user` state
+- Persisted to localStorage key `auth`; JWT stored separately under `auth_token`; cross-tab sync via storage events
+- `login({ permissions?, user })` (user required; omitted permissions → `allAppNavKeys`) and `logout(skipBackend?)` helpers
+- `auth:unauthorized` window event (dispatched by client on 401) triggers logout
 - API client in `src/lib/api/client.ts` handles token injection
 
 **API Client (`src/lib/api/client.ts`)**:
@@ -134,13 +138,12 @@ sqlx migrate add migration_name
   - Tauri mode: Calls `get_api_url` command to get actual server port (handles port conflicts)
   - Browser mode: Uses `VITE_API_URL` environment variable or defaults to `http://localhost:3000/api`
   - Automatically detects environment via `__TAURI_INTERNALS__` presence
-- `apiRequest<T>()` - Generic HTTP client with auth header injection
-- `loginApi()` - Login endpoint wrapper
-- `getMeApi()` - Get current user endpoint
-- Error handling with `ApiError` class
+- `apiRequest<T>()` - Generic HTTP client with auth header injection; Zod runtime validation on most responses (`./schemas`)
+- `loginApi()` / `logoutApi()` / `getMeApi()` - auth endpoint wrappers
+- Error handling with `ApiError` class; 403 messages translated to Chinese via `getReadablePermission()`
 
 **Integration Flow**:
-1. User submits login form (`src/routes/login.svelte`)
+1. User submits login form (`src/routes/login/+page.svelte`)
 2. Frontend calls `loginApi(username, password)`
 3. Backend validates credentials, returns JWT + user info
 4. Frontend stores token in localStorage
@@ -150,8 +153,9 @@ sqlx migrate add migration_name
 ### UI Components
 
 Organized under `src/lib/components/`:
-- `ui/` - shadcn-svelte components (alert-dialog, avatar, breadcrumb, button, card, dialog, dropdown-menu, input, label, separator, sheet, sidebar, skeleton, sonner, tooltip)
-- `app-sidebar/` - App-specific sidebar navigation components
+- `ui/` - shadcn-svelte primitives
+- `app-sidebar/` - sidebar navigation (`nav-main.svelte` permission-filters menu)
+- `custom/` - business dialogs + reusable `crud-page.svelte` (generic CRUD page driver), pickers, form dialogs per resource, CSV import, tier-price/pricing-rule managers
 - `MessageBox.svelte` - Global alert/confirm/toast system
 
 **Message Box Utilities** (`src/lib/utils/message-box.ts`):
@@ -160,10 +164,11 @@ Organized under `src/lib/components/`:
 
 ### Error Handling
 
-Global error boundary in `App.svelte`:
+Global error boundary in `src/lib/utils/error-boundary.ts`, initialized from `src/routes/+layout.svelte` (`errorBoundary.init()` in `onMount`):
 - Captures `window.error` and `window.unhandledrejection` events
 - De-duplicates repeated errors within 2 second window
 - Displays via `messageBox.toast.error()`
+- SvelteKit `handleError` hook in `src/hooks.client.ts` logs client errors
 
 ### Path Aliases
 
@@ -195,40 +200,40 @@ Cargo.toml (workspace root)
 **API Server (`api-server/`)**:
 - **Independent module** - Can be deployed standalone or embedded
 - **Dual mode**:
-  - Standalone: `cargo run` starts HTTP server on port 3000
-  - Embedded: Tauri calls `ApiServer::start()` from `lib.rs`
+  - Standalone: `cargo run` (`Config::from_env`) starts HTTP server on port 3000 (auto-fallback to 3009)
+  - Embedded: Tauri calls `ApiServer::start(Config::embedded(..))` from `lib.rs`
 - **Layers**:
   - API: Axum routes, middleware (CORS, auth, logging)
-  - Services: Business logic (AuthService with JWT/bcrypt)
+  - Services: Business logic (`AuthService` JWT/bcrypt, `PricingEngine`)
   - DB: SQLx repositories, models
   - DTOs: Request/response types
 - **Configuration**: `Config::from_env()` for standalone, `Config::embedded()` for Tauri
 
 **Tauri Integration (`src-tauri/src/lib.rs`)**:
-- Spawns async task in `setup` hook
-- Starts embedded API server with `ApiServer::start(config)`
-- Uses environment variables or defaults for database URL and JWT secret
-- Manages server lifecycle (shutdown on app close)
+- `setup` hook spawns async task starting embedded server via `ApiServer::start(Config::embedded(database_url, jwt_secret))`
+- DB URL / JWT secret from env or hardcoded dev defaults; server stored in app state (`Arc<Mutex<Option<ApiServer>>>`)
+- Commands: `get_api_url` (returns `http://127.0.0.1:{port}/api`), `greet`
 
 ### Database (PostgreSQL + SQLx)
 
-**Schema (`api-server/migrations/`)**:
-- `users` table: id, username, password_hash, permissions (JSONB), timestamps
-- Permissions stored as JSONB array (e.g., `["*"]` for admin, `["dashboard", "orders"]` for limited)
-- Migrations managed by SQLx CLI
+**Schema**: single migration `api-server/migrations/20250101000000_init.sql` (full schema; no incremental migrations).
+- `users` table: id, username, password_hash, permissions (JSONB, default `'[]'`), timestamps. No customer_group_id (customer groups are a separate entity; `Customer` has `customer_group_id`).
+- Permissions stored as JSONB string array (e.g., `["*"]` for admin, `["products:read", "orders"]` for limited)
+- Postgres enums: `target_type_enum`, `scope_enum`, `modifier_type_enum` (pricing system)
 
-**Repositories (`api-server/src/db/repositories/`)**:
-- `UserRepository`: find_by_username, find_by_id, create, update_permissions, update_password
-- Uses SQLx compile-time checked queries with `sqlx::query_as!` macro
+**Repositories (`api-server/src/db/repositories/`)**: one module per resource (categories, customers, customer_groups, inventory_records, pricing_rules, product_units, product_unit_tags, products, suppliers, tags, tier_prices, users) + `traits.rs`, `macros.rs`.
+- Each is a unit struct with associated fns, e.g. `UserRepository::find_by_username/find_by_id/create/update_permissions/update_password/delete`
+- Mostly compile-time-checked `sqlx::query_as!` macros (requires live DB or `cargo sqlx prepare`); paged search/sort builds dynamic SQL via runtime `query_as`/`QueryBuilder` and the shared `SearchableRepository` trait (`traits.rs`). `users`/`inventory_records` repos are runtime-query-only.
 
 **Models (`api-server/src/db/models.rs`)**:
-- `User` struct with `get_permissions()` and `has_permission()` helpers
-- Derived traits: `FromRow`, `Serialize`, `Deserialize`
+- `User` with `get_permissions()` and `has_permission()` helpers
+- Pricing models: `CustomerGroup` (hierarchical via `parent_group_id`), `TierPrice`, `PricingRule` (9-tier priority via `calculate_priority()`), enums `TargetType`/`Scope`/`ModifierType`
+- Monetary fields use `rust_decimal::Decimal`; derive `FromRow`, `Serialize`, `Deserialize`
 
 **Development Setup**:
 1. `docker-compose up -d` - Start PostgreSQL
-2. `sqlx migrate run` - Run migrations
-3. Default user: admin/admin123 with `["*"]` permissions
+2. Migrations run automatically on server startup (`db::run_migrations` in `ApiServer::start`); for manual runs use `sqlx migrate run`
+3. `init.sql` seeds admin user `admin`/`admin123` with `["*"]` permissions (plus demo customer groups/customers/categories/products)
 
 ### RBAC Permission System
 
@@ -289,9 +294,10 @@ export function hasPermission(required: string, userPermissions: Permission[]): 
 #### Backend Permission Enforcement
 
 **Route Protection** (`api-server/src/api/routes/`):
-- All API handlers extract `Extension(claims): Extension<Claims>` from request
-- Call `check_permission(&claims, "resource:action")?` at handler start
-- Returns `403 Forbidden` with specific permission error if check fails
+- `auth_middleware` (`api-server/src/api/middleware/auth.rs`) validates JWT and inserts `Claims` into request extensions for all protected routes
+- Handlers extract `Extension(claims): Extension<Claims>` and call `check_permission(&claims, "resource:action")?` (from `middleware::auth`) at handler start
+- Returns `403 Forbidden` ("Requires permission: …") if check fails
+- `/users/*` is additionally wrapped with `require_admin` (requires `*`)
 
 **Example** (from `categories.rs`):
 ```rust
@@ -304,75 +310,47 @@ pub async fn list_categories(
 }
 ```
 
-**Permission Mappings**:
-- Categories: `categories:read`, `categories:create`, `categories:update`, `categories:delete`
-- Products: `products:read`, `products:create`, `products:update`, `products:delete`
-- Suppliers: `suppliers:read`, `suppliers:create`, `suppliers:update`, `suppliers:delete`
-- Customers: `customers:read`, `customers:create`, `customers:update`, `customers:delete`
-- Inventory: `inventory:read`, `inventory:create`, `inventory:update`, `inventory:delete`
-- Users: Admin-only (`*` permission required)
+**Permission Mappings** (per-handler `check_permission`, resource:action with standard CRUD actions): `categories`, `products`, `product_units`, `tags`, `suppliers`, `customers`, `customer_groups`, `inventory_records`, `tier_prices`, `pricing_rules`. Users: admin-only (`*` via `require_admin`).
+
+Note: frontend route-guard derives the permission from the URL segment (`/app/<seg>` → `<seg>:read`); backend handlers use their own literals. Confirm both sides match when adding a resource (e.g. URL `customer-groups` vs nav key `customer_groups`).
 
 #### Frontend Permission Enforcement
 
-**Route Guards** (`src/routes/app/+layout.ts`):
-- Check `resource:read` permission for route access
-- Example: `/app/categories` requires `categories:read`
-- Redirects to default page if permission check fails
+**Route Guards** (`src/routes/app/+layout.ts`): check `<segment>:read` for route access (`/app/categories` → `categories:read`); redirect to `defaultAppHref` on insufficient permission.
 
-**Menu Filtering** (`src/lib/components/app-sidebar/nav-main.svelte`):
-- Filters navigation items based on `resource:read` permission
-- Uses unified `hasPermission()` function
-- Only shows menu items user can access
+**Menu Filtering** (`src/lib/components/app-sidebar/nav-main.svelte`): `$derived` filter of `appNavItems` by `<key>:read` via `hasPermission()` (only accessible items shown).
 
-**Permission Storage**:
-- Stored in auth store (`src/lib/auth/auth.ts`)
-- Persisted to localStorage as JSON array
-- Cross-tab synchronized via storage events
+**Permission Storage**: auth store (`src/lib/auth/auth.ts`), persisted to localStorage key `auth` (permissions as string array); JWT under `auth_token`; cross-tab sync via storage events.
 
 #### Adding New Permissions
 
-When adding a new resource (e.g., "orders"):
+When adding a new resource (e.g., "shipments"):
 
-1. **Backend**: Add permission checks to route handlers
-   ```rust
-   check_permission(&claims, "orders:read")?;
-   ```
-
-2. **Frontend**: Add to `AppNavKey` type in `src/lib/navigation/app-nav.ts`
-   ```typescript
-   export type AppNavKey = "..." | "orders";
-   ```
-
-3. **Database**: Update user permissions
-   ```sql
-   UPDATE users SET permissions = '["orders:read", "orders:create"]' WHERE id = X;
-   ```
-
-4. **Routes**: Route guard automatically checks `orders:read` for `/app/orders`
-
-5. **Menu**: Menu item automatically shown if user has `orders:read` permission
+1. **Backend**: `check_permission(&claims, "shipments:read")?` (etc.) in each handler
+2. **Frontend**: add `"shipments"` to `AppNavKey` + `appNavItems` + `allAppNavKeys` in `src/lib/navigation/app-nav.ts`. The nav key and the `/app/<segment>` URL segment must match (guard derives the permission from the URL segment).
+3. **Database**: grant via `UPDATE users SET permissions = '["shipments:read","shipments:create"]'::jsonb WHERE id = $1;`
+4. Route guard + menu filter then apply `shipments:read` automatically.
 
 ### Configuration Notes
 
 - **Frontend**: Vite dev on port 1420 (HMR on 1421), but can run on any port
 - **API Server**:
-  - Default port 3000 (configurable via `SERVER_PORT`)
-  - **Auto port fallback**: If port in use, tries 3001-3010 automatically
-  - Returns actual port via `server.port` field
-  - Tauri command `get_api_url` exposes actual URL to frontend
-- **Database**: PostgreSQL on port 5432 (Docker Compose)
-- **CORS**:
-  - Development mode (default): Permissive, allows all origins/ports
-  - Production mode: Set `CORS_MODE=strict` + `CORS_ALLOWED_ORIGINS`
+  - Default port 3000 (`SERVER_PORT`), host `127.0.0.1` (`SERVER_HOST`; set `0.0.0.0` for LAN)
+  - **Auto port fallback**: `ApiServer::start` tries 10 ports starting at `SERVER_PORT` (3000–3009) until one binds
+  - Actual port exposed via `ApiServer.port`; Tauri command `get_api_url` returns `http://127.0.0.1:{port}/api`
+  - Config validation: `JWT_SECRET` must be ≥32 chars, `SERVER_PORT` ≥1024, `DATABASE_URL` must be a postgres URL
+- **Database**: PostgreSQL 16 on port 5432 (`docker-compose.yml`; db/user/password = `crab_wholesale`/`crab_user`/`crab_password`)
+- **CORS** (`api-server/src/api/middleware/cors.rs`, reads `CORS_MODE` env, default permissive):
+  - `permissive` (default): allow any origin/method/header
+  - `strict`: restrict to `CORS_ALLOWED_ORIGINS`
 - **Dynamic API URL**:
   - Tauri: Frontend calls `get_api_url` command (no hardcoded URLs)
   - Browser: Set `VITE_API_URL` in `.env.local` for remote API
-- Tauri app launches in fullscreen mode (see `tauri.conf.json`)
-- CSP configured to allow local development and API calls
+- Tauri app launches fullscreen; `frontendDist = ../build`; CSP allows localhost:1420/1421 (see `src-tauri/tauri.conf.json`)
 - ESLint: Flat config with TypeScript + Svelte plugins
 - Prettier: Svelte and Tailwind plugins
-- Build artifacts: `dist/` (frontend), `src-tauri/target/` (Tauri), `api-server/target/` (API)
-- Environment variables: `.env.example` (API), `.env.local.example` (frontend)
+- Build artifacts: `build/` (frontend, adapter-static), `target/` (workspace Cargo build)
+- Environment variables: `.env`/`.env.example`/`.env.lan.example` (API), `.env.local`/`.env.local.example` (frontend)
 
 ## Code Style Conventions
 
@@ -394,25 +372,29 @@ When adding a new resource (e.g., "orders"):
 ## Key Files Reference
 
 ### Frontend
-- `src/routes/login.svelte` - Login page with API integration
-- `src/routes/_module.svelte` - Route guards and auth checks
-- `src/lib/auth/auth.ts` - Auth state management
-- `src/lib/api/client.ts` - API client with JWT token handling
-- `src/lib/navigation/app-nav.ts` - Permission definitions
+- `src/routes/login/+page.svelte` - Login page with API integration
+- `src/routes/app/+layout.ts` - Route guards (auth + `<segment>:read` permission)
+- `src/lib/auth/auth.ts` - Auth state + `hasPermission()`
+- `src/lib/auth/permission-config.ts` - permission label / `getReadablePermission()`
+- `src/lib/api/client.ts` - API client (JWT injection, Zod validation)
+- `src/lib/api/schemas.ts` - Zod schemas + shared TS types
+- `src/lib/navigation/app-nav.ts` - nav keys / items / `AppNavKey`
 
 ### Backend
-- `api-server/src/lib.rs` - API server library entry (embedded mode)
-- `api-server/src/main.rs` - Standalone server entry
-- `api-server/src/api/mod.rs` - Axum router setup
-- `api-server/src/services/auth.rs` - JWT and bcrypt logic
-- `api-server/src/db/repositories/users.rs` - User database queries
-- `api-server/migrations/` - Database schema
+- `api-server/src/lib.rs` - `ApiServer` (start/port-fallback/shutdown), embedded entry
+- `api-server/src/main.rs` - Standalone server entry (`Config::from_env`)
+- `api-server/src/api/mod.rs` - Axum router (all routes registered here)
+- `api-server/src/config.rs` - `Config::from_env` / `Config::embedded`
+- `api-server/src/services/auth.rs` - JWT (jsonwebtoken) + bcrypt logic
+- `api-server/src/services/pricing.rs` - `PricingEngine` (9-tier rule resolution)
+- `api-server/src/db/repositories/` - per-resource SQLx repositories
+- `api-server/migrations/20250101000000_init.sql` - full schema
 
 ### Configuration
-- `.env.example` - Environment variable template
-- `docker-compose.yml` - PostgreSQL setup
-- `Cargo.toml` (root) - Workspace configuration
-- `api-server/README.md` - API server documentation
+- `.env.example` - API env template; `.env.lan.example` - LAN deployment
+- `docker-compose.yml` - PostgreSQL 16 setup
+- `Cargo.toml` (root) - workspace (`api-server`, `src-tauri`)
+- `api-server/README.md`, `api-server/PRICING_EXAMPLE.md` - API/pricing docs
 
 ## Adding New Features
 
@@ -420,7 +402,7 @@ When adding a new resource (e.g., "orders"):
 
 ### 开发文档
 
-📘 **[开发指南 (DEVELOPMENT_GUIDE.md)](DEVELOPMENT_GUIDE.md)** - 详细的功能开发流程
+📘 **[开发指南 (docs/DEVELOPMENT_GUIDE.md)](docs/DEVELOPMENT_GUIDE.md)** - 详细的功能开发流程
 
 以添加**产品管理 (Products)** 功能为完整示例，涵盖：
 - 数据库迁移
@@ -452,12 +434,11 @@ When adding a new resource (e.g., "orders"):
 7. 添加前端 API 调用到 `src/lib/api/client.ts`
 
 #### 添加权限保护的路由
-1. 创建页面文件到 `src/routes/app/`
-2. 更新 `getRequiredPermission()` 到 `src/routes/_module.svelte`
-3. 添加权限到 `AppNavKey` 到 `src/lib/navigation/app-nav.ts`
-4. 更新导航菜单到 `appNavItems`
-5. 更新用户权限到数据库
+1. 创建页面文件 `src/routes/app/<segment>/+page.svelte`
+2. 在 `src/lib/navigation/app-nav.ts` 加 `AppNavKey` + `appNavItems` + `allAppNavKeys`(`+layout.ts` 自动按 `<segment>:read` 守卫,无需改守卫代码)
+3. 后端为该资源加 `check_permission` literal,确保与 URL segment 命名一致
+4. 更新用户权限到数据库
 
 ---
 
-**详细说明请参考**: [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md)
+**详细说明请参考**: [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md)
